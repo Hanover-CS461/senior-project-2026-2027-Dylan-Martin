@@ -79,6 +79,19 @@ export async function deleteItem(storeName, key) {
 	});
 }
 
+export async function clearClientStorage() {
+	const db = await openKeyDatabase();
+	await new Promise((resolve, reject) => {
+		const transaction = db.transaction(['keys', 'peers', 'messages'], 'readwrite');
+		transaction.objectStore('keys').clear();
+		transaction.objectStore('peers').clear();
+		transaction.objectStore('messages').clear();
+		transaction.oncomplete = () => resolve();
+		transaction.onerror = () => reject(transaction.error);
+		transaction.onabort = () => reject(transaction.error);
+	});
+}
+
 export function storePrivateKey(privateKey) {
 	return putItem('keys', privateKey, PRIVATE_KEY_ID);
 }
@@ -96,24 +109,73 @@ export function getIdentity() {
 }
 
 export function storePinnedPeerKey(username, publicKey, fingerprint) {
-	return putItem(
-		'peers',
-		{ username, publicKey, fingerprint, pinnedAt: Date.now() },
-		username
-	);
+	return putItem('peers', { username, publicKey, fingerprint, pinnedAt: Date.now() }, username);
 }
 
 export function getPinnedPeerKey(username) {
 	return getItem('peers', username);
 }
 
-export function storeMessage(peer, ciphertext, iv, direction, timestamp = Date.now()) {
-	return putItem('messages', { peer, ciphertext, iv, direction, timestamp });
+export function deletePinnedPeerKey(username) {
+	return deleteItem('peers', username);
+}
+
+export async function confirmPeerKey(username) {
+	const pinned = await getPinnedPeerKey(username);
+	if (!pinned) return false;
+	await putItem('peers', { ...pinned, confirmed: true }, username);
+	return true;
+}
+
+function derivedKeyId(username) {
+	return `derived:${username}`;
+}
+
+export function storeDerivedKey(username, key) {
+	return putItem('keys', key, derivedKeyId(username));
+}
+
+export function getDerivedKey(username) {
+	return getItem('keys', derivedKeyId(username));
+}
+
+export async function deleteDerivedKey(username) {
+	await deleteItem('keys', derivedKeyId(username));
+
+	const db = await openKeyDatabase();
+	const prefix = `derived:${username}:`;
+	await new Promise((resolve, reject) => {
+		const transaction = db.transaction('keys', 'readwrite');
+		const store = transaction.objectStore('keys');
+		const request = store.openCursor(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+		const stale = [];
+		request.onsuccess = () => {
+			const cursor = request.result;
+			if (!cursor) {
+				for (const key of stale) store.delete(key);
+				return;
+			}
+			stale.push(cursor.primaryKey);
+			cursor.continue();
+		};
+		request.onerror = () => reject(request.error);
+		transaction.oncomplete = () => resolve();
+		transaction.onerror = () => reject(transaction.error);
+	});
+}
+
+export function storeMessage(peer, ciphertext, iv, direction, messageId, timestamp = Date.now()) {
+	return putItem('messages', { peer, ciphertext, iv, direction, messageId, timestamp });
 }
 
 export async function getMessagesForPeer(peer) {
 	const messages = await getAllItems('messages');
-	return messages
-		.filter((message) => message.peer === peer)
-		.sort((a, b) => a.timestamp - b.timestamp);
+	return messages.filter((message) => message.peer === peer).sort((a, b) => a.timestamp - b.timestamp);
+}
+
+export async function deleteMessagesForPeer(peer) {
+	const messages = await getAllItems('messages');
+	for (const message of messages) {
+		if (message.peer === peer) await deleteItem('messages', message.id);
+	}
 }

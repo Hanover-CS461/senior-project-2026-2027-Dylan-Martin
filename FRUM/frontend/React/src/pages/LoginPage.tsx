@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { initializeIdentity, publishPublicKey } from '../../../src/crypto/cryptoKeys.mjs'
+import { initializeIdentity, publishPublicKey } from '../../../src/crypto/cryptoKeys.js'
 import '../styles/auth.css'
 
 function LoginPage() {
@@ -24,9 +24,14 @@ function LoginPage() {
 				setErrorMessage(errorData['error'])
 			} else {
 				const data = await res.json()
-				if (data.needsPublicKey) {
+				try {
 					const identity = await initializeIdentity()
 					await publishPublicKey(data.username, identity)
+				} catch (identityError) {
+					console.error('identity error:', identityError)
+					setStatus('error')
+					setErrorMessage('Could not set up encryption keys on this device')
+					return
 				}
 				setStatus('success')
 				handleSuccess()

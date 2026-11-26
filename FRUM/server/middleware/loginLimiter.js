@@ -93,9 +93,8 @@ export function blockedApiGuard(req, res, next) {
     const now = Date.now();
     const ipEntry = req.ip ? activeEntry(ipAttempts, req.ip, config.windowMs) : null;
     const username = req.session?.username;
-    const userEntry = typeof username === 'string' && username
-        ? activeEntry(userAttempts, username, config.windowMs)
-        : null;
+    const userEntry =
+        typeof username === 'string' && username ? activeEntry(userAttempts, username, config.windowMs) : null;
     const until = Math.max(blockedUntil(ipEntry), blockedUntil(userEntry));
 
     if (until > now) {

@@ -180,10 +180,3 @@ The index will hold three objectStores these will be named keys, peers, and mess
     Purpose: Get all of the messages stored in index for history view. sort them by timestamp and filter them out by peer. (separate connections are not stored different they are filtered by peer account name)
     Parameters: peer a string of the peers user account name
     Returns: a promise of our getAllItems function.
-
-Workflow will include what needs to happen under certain circumstances. To start we will do signup
-'on signup':
-    We need to create an account and update database with account name and hashedpassword. Key generation is left to login sign up is simple on success show back to login container and display any errors
-'on login':
-    We need to verify they are using the correct username and password before initializing their identity. obviously dont log them in when username or password is incorrect. If it is their first time logging in they will not have ran initializeIdentity yet. Login will need to check if the account needs a public key still in index. If it does need one it will then initializeIdentity() to generate key pairs then after this they must publish public key from key generation to mongodb for peer usage. Also needs to create an express session token. on success direct to chat pages display any errors.
-Web sockets connections to come. Basic is request connection using peer username given by our peer of course. Creating the connection and decyrpting and encrypting on send displaying messages retrieving and storing messages 

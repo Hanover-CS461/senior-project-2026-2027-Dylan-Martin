@@ -1,4 +1,4 @@
-import { Routes, Route } from 'react-router'
+import { Navigate, Routes, Route } from 'react-router'
 import ChatPage from './pages/ChatPage'
 import LoginPage from './pages/LoginPage'
 import SignupPage from './pages/SignupPage'
@@ -16,6 +16,7 @@ function App() {
 			<Route path="/chat/:friend" element={<ChatPage />} />
 			<Route path="/account" element={<ProfilePage />} />
 			<Route path="/friendsList" element={<FriendsPage />} />
+			<Route path="*" element={<Navigate to="/chat" replace />} />
 		</Routes>
 	)
 }

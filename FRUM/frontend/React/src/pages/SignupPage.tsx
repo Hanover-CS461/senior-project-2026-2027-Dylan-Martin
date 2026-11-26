@@ -62,10 +62,12 @@ function SignupPage() {
 					className="input__password"
 					type="password"
 					placeholder="password"
+					minLength={8}
 					maxLength={1024}
 					value={password}
 					onChange={e => setPassword(e.target.value)}
 				/>
+				<p className="input__hint">At least 8 characters, including a letter and a number.</p>
 				<button className="input__signup" onClick={handleSignup}>Sign Up</button>
 			</div>
 			<div className="signup__login">

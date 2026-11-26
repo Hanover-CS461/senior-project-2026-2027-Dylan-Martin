@@ -1,0 +1,161 @@
+.friends {
+	min-height: 100svh;
+	padding: 1.5rem clamp(1rem, 4vw, 3rem) 3rem;
+	background-color: var(--parchment);
+	color: var(--ink);
+}
+
+.friends__nav {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 0.9rem;
+	padding-bottom: 1.5rem;
+	border-bottom: 1px solid color-mix(in srgb, var(--sepia), transparent 45%);
+}
+
+.friends__nav-button {
+	min-width: 9rem;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0.65rem 1.25rem;
+	font-family: var(--display);
+	font-size: 1rem;
+	line-height: 1.15;
+	letter-spacing: 0.04em;
+	text-align: center;
+	color: var(--paper);
+	background-color: var(--oxblood);
+	border: 1px solid var(--gold);
+	box-shadow:
+		0 0 0 3px color-mix(in srgb, var(--gold), transparent 45%),
+		inset 0 0 0 2px color-mix(in srgb, var(--crimson), transparent 35%);
+	cursor: pointer;
+	transition:
+		background-color 160ms ease,
+		transform 160ms ease;
+}
+
+.friends__nav-button:hover,
+.friends__nav-button:focus-visible,
+.friends__nav-button.is-active {
+	background-color: var(--crimson);
+	transform: translateY(-1px);
+}
+
+.friends__nav-button:active {
+	transform: translateY(0);
+}
+
+.friends__nav-button:focus-visible {
+	outline: 2px dashed var(--gold);
+	outline-offset: 4px;
+}
+
+.friends__title {
+	margin: 0 0 1.5rem;
+	font-family: var(--display);
+	font-weight: 400;
+	font-size: clamp(1.8rem, 5vw, 2.6rem);
+	letter-spacing: 0.14em;
+	text-align: center;
+	color: var(--ink);
+}
+
+.friends__content {
+	width: min(46rem, 100%);
+	margin: 1.5rem auto 0;
+}
+
+.friends__content > div {
+	display: grid;
+	gap: 1rem;
+}
+
+.friends__content ul {
+	display: grid;
+	gap: 1rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.friends__content li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.75rem;
+}
+
+.friends__pending {
+	text-align: center;
+}
+
+.friends__pending ul {
+	justify-items: center;
+}
+
+.friends__pending li {
+	justify-content: center;
+}
+
+.friends__content input {
+	padding: 0.55rem 0.75rem;
+	font-family: var(--body);
+	color: var(--ink);
+	background-color: var(--paper);
+	border: 1px solid var(--charcoal);
+}
+
+.friends__content button {
+	padding: 0.4rem 0.85rem;
+	font-family: var(--display);
+	color: var(--paper);
+	background-color: var(--oxblood);
+	border: 1px solid var(--gold);
+	cursor: pointer;
+}
+
+.friends__content button:disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+
+.friends__card {
+	justify-content: space-between;
+	padding: 0.9rem 1.2rem;
+	background-color: var(--paper);
+	border: 1px solid color-mix(in srgb, var(--sepia), transparent 50%);
+	box-shadow: 0 1px 0 color-mix(in srgb, var(--charcoal), transparent 85%);
+}
+
+.friends__card-main {
+	display: grid;
+	gap: 0.2rem;
+	text-align: left;
+}
+
+.friends__name {
+	font-family: var(--display);
+	font-size: 1.15rem;
+	letter-spacing: 0.03em;
+}
+
+.friends__since {
+	font-family: var(--body);
+	font-size: 0.85rem;
+	color: color-mix(in srgb, var(--ink), transparent 35%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.friends__nav-button {
+		transition: none;
+	}
+
+	.friends__nav-button:hover,
+	.friends__nav-button:focus-visible,
+	.friends__nav-button:active {
+		transform: none;
+	}
+}

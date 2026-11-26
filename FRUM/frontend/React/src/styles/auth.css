@@ -59,6 +59,16 @@
 	border: 1px solid #B33A2B;
 }
 
+.input__hint {
+	width: 100%;
+	margin: -0.5rem 0 0;
+	font-family: var(--body);
+	font-size: 0.8rem;
+	font-style: italic;
+	text-align: left;
+	color: color-mix(in srgb, var(--paper), transparent 35%);
+}
+
 .input__username::placeholder,
 .input__password::placeholder {
 	color: color-mix(in srgb, var(--ink), transparent 48%);
@@ -182,10 +192,119 @@
 	color: color-mix(in srgb, var(--paper), transparent 25%);
 }
 
+/* Account plate mirrors the login and signup plates. */
+.account {
+	min-height: 100svh;
+	display: grid;
+	justify-items: center;
+	align-items: start;
+	padding: clamp(5rem, 20svh, 10rem) 2rem 2rem;
+	background-color: var(--parchment);
+	color: var(--ink);
+	text-align: center;
+}
+
+.account__card {
+	width: min(24rem, 100%);
+	display: grid;
+	gap: 2.5rem;
+	padding: 0 1rem;
+}
+
+.account__logo {
+	justify-self: center;
+	width: clamp(6rem, 26vw, 9rem);
+	height: auto;
+	transform: rotate(-4deg);
+	outline: 2px dashed color-mix(in srgb, var(--gold), transparent 15%);
+	outline-offset: 6px;
+}
+
+.account__title {
+	margin: 0;
+	line-height: 1.2;
+	font-family: var(--display);
+	font-weight: 400;
+	font-size: clamp(2rem, 6vw, 3rem);
+	letter-spacing: 0.14em;
+	color: var(--ink);
+}
+
+.account__actions {
+	display: grid;
+	gap: 1rem;
+}
+
+.account__button {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1rem;
+	padding: 0.7rem 1rem;
+	font-family: var(--display);
+	font-size: 1.05rem;
+	letter-spacing: 0.08em;
+	color: var(--paper);
+	text-decoration: none;
+	border: 1px solid var(--gold);
+	cursor: pointer;
+	transition:
+		background-color 160ms ease,
+		transform 160ms ease;
+}
+
+.account__button span {
+	flex: 1;
+	text-align: center;
+}
+
+.account__suit {
+	flex: 0 0 auto;
+	width: 1.15rem;
+	height: 1.15rem;
+	object-fit: contain;
+}
+
+.account__button--red {
+	background-color: color-mix(in srgb, var(--oxblood), var(--crimson) 50%);
+	box-shadow:
+		0 0 0 3px color-mix(in srgb, var(--gold), transparent 45%),
+		inset 0 0 0 2px color-mix(in srgb, var(--crimson), transparent 35%);
+}
+
+.account__button--black {
+	background-color: var(--ink);
+	box-shadow:
+		0 0 0 3px color-mix(in srgb, var(--gold), transparent 45%),
+		inset 0 0 0 2px color-mix(in srgb, var(--charcoal), transparent 25%);
+}
+
+.account__button--red:hover,
+.account__button--red:focus-visible {
+	background-color: var(--crimson);
+	transform: translateY(-1px);
+}
+
+.account__button--black:hover,
+.account__button--black:focus-visible {
+	background-color: var(--charcoal);
+	transform: translateY(-1px);
+}
+
+.account__button:active {
+	transform: translateY(0);
+}
+
+.account__button:focus-visible {
+	outline: 2px dashed var(--gold);
+	outline-offset: 4px;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.input__login,
 	.input__signup,
 	.input__success,
+	.account__button,
 	.login__button,
 	.signup__button,
 	.chat__button {
@@ -200,7 +319,10 @@
 	.input__signup:active,
 	.input__success:hover,
 	.input__success:focus-visible,
-	.input__success:active {
+	.input__success:active,
+	.account__button:hover,
+	.account__button:focus-visible,
+	.account__button:active {
 		transform: none;
 	}
 }

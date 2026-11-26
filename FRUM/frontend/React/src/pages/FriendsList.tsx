@@ -1,6 +1,8 @@
 // mostly written by agent
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
+import { deleteDerivedKey, deleteMessagesForPeer, deletePinnedPeerKey } from '../../../src/storage/indexDatabase.js';
+import '../styles/friends.css';
 
 type FriendDoc = {
     _id: string
@@ -8,14 +10,13 @@ type FriendDoc = {
     recipient: string
     status: string
     createdAt: string
+    acceptedAt?: string
 }
 
 function FriendsPage() {
     const navigate = useNavigate()
     const [username, setUsername] = useState('')
-    const [showSearch, setShowSearch] = useState(false)
-    const [showPending, setShowPending] = useState(false)
-    const [showFriends, setShowFriends] = useState(false)
+    const [activePanel, setActivePanel] = useState<'search' | 'pending' | 'friends' | null>(null)
     const [submitting, setSubmitting] = useState(false)
     const [friendSearchValue, setFriendSearchValue] = useState('')
     const [searchResult, setSearchResult] = useState<string | null>(null)
@@ -27,6 +28,16 @@ function FriendsPage() {
 
     function goToChat() {
         navigate("/chat")
+    }
+
+    const togglePanel = (panel: 'search' | 'pending' | 'friends') => {
+        setActivePanel(current => current === panel ? null : panel)
+    }
+
+    const purgeFriendData = async (friend: string) => {
+        await deleteMessagesForPeer(friend).catch(() => {})
+        await deleteDerivedKey(friend).catch(() => {})
+        await deletePinnedPeerKey(friend).catch(() => {})
     }
 
     const loadPending = async () => {
@@ -74,14 +85,35 @@ function FriendsPage() {
                     await fetch(`/api/friends/friends/${encodeURIComponent(other)}`, {
                         method: 'DELETE'
                     })
+                    await purgeFriendData(other)
                 } else {
                     existing.push(doc)
                 }
             }
+            existing.sort((a, b) => {
+                const aName = a.sender === me ? a.recipient : a.sender
+                const bName = b.sender === me ? b.recipient : b.sender
+                return aName.localeCompare(bName)
+            })
             setFriends(existing)
         } finally {
             setLoadingFriends(false)
         }
+    }
+
+    const removeFriend = async (friend: string) => {
+        const res = await fetch(`/api/friends/friends/${encodeURIComponent(friend)}`, {
+            method: 'DELETE'
+        })
+        if (res.status === 401) {
+            navigate("/login")
+            return
+        }
+        if (!res.ok) return
+
+        await purgeFriendData(friend)
+        await loadPending()
+        await loadFriends(username)
     }
 
     useEffect(() => {
@@ -200,14 +232,17 @@ function FriendsPage() {
     }
 
     return (
-        <div>
-            <header>Friends List</header>
-            <button className="account__to__chat" onClick={ goToChat }>Start Chatting</button>
-            <button className="chat__friends" onClick={() => setShowSearch(!showSearch)}>Find Friends</button>
-            <button className="chat__friends" onClick={() => setShowPending(!showPending)}>Pending Requests</button>
-            <button className="chat__friends" onClick={() => setShowFriends(!showFriends)}>Friends</button>
+        <main className="friends">
+            <header className="friends__title">Friends List</header>
+            <nav className="friends__nav">
+                <button className="friends__nav-button" onClick={ goToChat }>Start Chatting</button>
+                <button className={`friends__nav-button${activePanel === 'search' ? ' is-active' : ''}`} onClick={() => togglePanel('search')}>Find Friends</button>
+                <button className={`friends__nav-button${activePanel === 'pending' ? ' is-active' : ''}`} onClick={() => togglePanel('pending')}>Pending Requests</button>
+                <button className={`friends__nav-button${activePanel === 'friends' ? ' is-active' : ''}`} onClick={() => togglePanel('friends')}>Friends</button>
+            </nav>
+            <section className="friends__content">
             {
-                showSearch &&
+                activePanel === 'search' &&
                 <div>
                     <input className="chat__friends__search"
                     type='text'
@@ -222,27 +257,34 @@ function FriendsPage() {
                 </div>
             }
             {
-                showPending &&
-                <div>
+                activePanel === 'pending' &&
+                <div className="friends__pending">
                     {loadingPending ? (
                         <p>Loading…</p>
                     ) : pending.length === 0 ? (
                         <p>No pending requests</p>
                     ) : (
                         <ul>
-                            {pending.map((req) => (
-                                <li key={req._id}>
-                                    {req.sender} · {new Date(req.createdAt).toLocaleString()}
-                                    <button onClick={() => accept(req.sender)}>Accept</button>
-                                    <button onClick={() => decline(req.sender)}>Decline</button>
-                                </li>
-                            ))}
+                            {pending.map((req) => {
+                                const incoming = req.recipient === username
+                                return (
+                                    <li key={req._id}>
+                                        {incoming ? `${req.sender} sent you a request` : `Request sent to ${req.recipient}`} · {new Date(req.createdAt).toLocaleString()}
+                                        {incoming && (
+                                            <>
+                                                <button onClick={() => accept(req.sender)}>Accept</button>
+                                                <button onClick={() => decline(req.sender)}>Decline</button>
+                                            </>
+                                        )}
+                                    </li>
+                                )
+                            })}
                         </ul>
                     )}
                 </div>
             }
             {
-                showFriends &&
+                activePanel === 'friends' &&
                 <div>
                     {loadingFriends ? (
                         <p>Loading…</p>
@@ -253,12 +295,18 @@ function FriendsPage() {
                             {friends.map((f) => {
                                 const other = f.sender === username ? f.recipient : f.sender
                                 return (
-                                    <li key={f._id}>
-                                        {other}
+                                    <li key={f._id} className="friends__card">
+                                        <div className="friends__card-main">
+                                            <span className="friends__name">{other}</span>
+                                            <span className="friends__since">
+                                                Accepted {new Date(f.acceptedAt ?? f.createdAt).toLocaleString()}
+                                            </span>
+                                        </div>
                                         <button
                                             onClick={() => startChat(other)}
                                             disabled={!onlineFriends.includes(other)}
                                         >Start Chatting</button>
+                                        <button onClick={() => removeFriend(other)}>Remove</button>
                                     </li>
                                 )
                             })}
@@ -266,7 +314,8 @@ function FriendsPage() {
                     )}
                 </div>
             }
-        </div>
+            </section>
+        </main>
     )
 }
 

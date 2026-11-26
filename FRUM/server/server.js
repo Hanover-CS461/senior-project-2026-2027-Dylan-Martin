@@ -1,20 +1,21 @@
-import express from 'express'
-import session from 'express-session'
+import express from 'express';
+import session from 'express-session';
 
-import credentialsRouter from './routes/credentials.mjs';
-import keysRouter from './routes/keys.mjs';
-import friendRouter from './routes/friends.mjs';
-import { blockedApiGuard } from './middleware/loginLimiter.mjs';
-import { attachWebSocket } from './websocket.mjs';
+import credentialsRouter from './routes/credentials.js';
+import keysRouter from './routes/keys.js';
+import friendRouter from './routes/friends.js';
+import { blockedApiGuard } from './middleware/loginLimiter.js';
+import { attachWebSocket } from './websocket.js';
 
 import {
     connect,
     createUserCollection,
     createFriendsCollection,
+    createOfflineMailboxCollection,
     close
-} from './database.mjs';
+} from './database.js';
 
-import dotenv from 'dotenv'
+import dotenv from 'dotenv';
 
 dotenv.config({ path: new URL('./.env', import.meta.url) });
 
@@ -33,30 +34,41 @@ const sessionMiddleware = session({
     secret: process.env.SESSION_SECRET,
     resave: false,
     saveUninitialized: false,
-    cookie: {secure: false, httpOnly: true, sameSite: 'lax', maxAge: 1000 * 60 * 60 }
+    cookie: { secure: false, httpOnly: true, sameSite: 'lax', maxAge: 1000 * 60 * 60 }
 });
 app.use(sessionMiddleware);
 
 app.use('/api', blockedApiGuard);
 app.use('/api/credential', credentialsRouter);
-app.use('/api/keys', keysRouter)
-app.use('/api/friends', friendRouter)
+app.use('/api/keys', keysRouter);
+app.use('/api/friends', friendRouter);
 startServer();
 
 async function startServer() {
     await connect();
     await createUserCollection();
     await createFriendsCollection();
+    await createOfflineMailboxCollection();
 
     const server = app.listen(process.env.PORT, () => {
-        console.log("server runnin");
+        console.log('server runnin');
     });
     const wss = attachWebSocket(server, sessionMiddleware);
+    let shuttingDown = false;
 
     async function shutdown() {
-        console.log("\nShutting down server...");
+        if (shuttingDown) return;
+        shuttingDown = true;
+        console.log('\nShutting down server...');
+
         for (const ws of wss.clients) ws.close();
         wss.close();
+
+        if (!server.listening) {
+            await close();
+            return;
+        }
+
         server.close(async (error) => {
             try {
                 await close();
@@ -65,7 +77,7 @@ async function startServer() {
                 process.exitCode = 1;
             }
 
-            if (error) {
+            if (error && error.code !== 'ERR_SERVER_NOT_RUNNING') {
                 console.error('HTTP shutdown error:', error);
                 process.exitCode = 1;
             }
