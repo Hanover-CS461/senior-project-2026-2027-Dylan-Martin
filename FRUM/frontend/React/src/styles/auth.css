@@ -235,6 +235,33 @@
 	gap: 1rem;
 }
 
+.account__status,
+.account__error {
+	margin: 0;
+	padding: 0.7rem 1rem;
+	font-family: var(--body);
+	font-size: 0.9rem;
+	white-space: pre-line;
+	text-align: left;
+	border: 1px solid var(--charcoal);
+}
+
+.account__status {
+	color: var(--ink);
+	background: color-mix(in srgb, var(--paper), var(--gold) 18%);
+}
+
+.account__error {
+	color: var(--error);
+	background: var(--error_bg);
+	border-color: #B33A2B;
+}
+
+.account__button:disabled {
+	opacity: 0.6;
+	cursor: progress;
+}
+
 .account__button {
 	display: flex;
 	align-items: center;

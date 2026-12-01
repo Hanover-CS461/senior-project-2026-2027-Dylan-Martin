@@ -6,7 +6,9 @@ import {
 	getIdentity,
 	getPinnedPeerKey,
 	storePinnedPeerKey,
-	confirmPeerKey
+	confirmPeerKey,
+	clearDerivedKeys,
+	clearMessageHistory
 } from '../storage/indexDatabase.js';
 
 const subtle = globalThis.crypto.subtle;
@@ -41,8 +43,11 @@ export async function fingerprintPublicKey(publicKey) {
 }
 
 // idea and structure came from opencode agent
-export async function initializeIdentity() {
-	const [existingPrivateKey, existingIdentity] = await Promise.all([getPrivateKey(), getIdentity()]);
+export async function initializeIdentity(owner) {
+	const [existingPrivateKey, existingIdentity] = await Promise.all([
+		getPrivateKey(owner),
+		getIdentity(owner)
+	]);
 
 	if (existingPrivateKey && existingIdentity) {
 		return existingIdentity;
@@ -52,10 +57,33 @@ export async function initializeIdentity() {
 	const publicKey = await exportPublicKey(keyPair.publicKey);
 	const fingerprint = await fingerprintPublicKey(keyPair.publicKey);
 
-	await storePrivateKey(keyPair.privateKey);
-	await storeIdentity(publicKey, fingerprint);
+	await storePrivateKey(owner, keyPair.privateKey);
+	await storeIdentity(owner, publicKey, fingerprint);
 
 	return { publicKey, fingerprint };
+}
+
+export async function rotateIdentity(username) {
+	const previousIdentity = await getIdentity(username);
+	const previousFingerprint = previousIdentity?.fingerprint ?? null;
+
+	const keyPair = await generateKeys();
+	const publicKey = await exportPublicKey(keyPair.publicKey);
+	const fingerprint = await fingerprintPublicKey(keyPair.publicKey);
+
+	await publishPublicKey(username, { publicKey, fingerprint });
+
+	await storePrivateKey(username, keyPair.privateKey);
+	await storeIdentity(username, publicKey, fingerprint);
+	await clearDerivedKeys(username);
+	const deletedMessages = await clearMessageHistory(username);
+
+	return {
+		previousFingerprint,
+		fingerprint,
+		changed: previousFingerprint !== fingerprint,
+		deletedMessages
+	};
 }
 
 export async function publishPublicKey(username, identity) {
@@ -174,9 +202,9 @@ export async function fetchPeerKey(username) {
 	return (await fetchPeerIdentity(username)).publicKey;
 }
 
-export async function verifyPeerIdentity(username) {
+export async function verifyPeerIdentity(owner, username) {
 	const identity = await fetchPeerIdentity(username);
-	const pinned = await getPinnedPeerKey(username);
+	const pinned = await getPinnedPeerKey(owner, username);
 
 	if (pinned && pinned.fingerprint !== identity.fingerprint) {
 		const error = new Error(`Key fingerprint changed for ${username}`);
@@ -187,25 +215,25 @@ export async function verifyPeerIdentity(username) {
 	}
 
 	if (!pinned) {
-		await storePinnedPeerKey(username, identity.rawPublicKey, identity.fingerprint);
+		await storePinnedPeerKey(owner, username, identity.rawPublicKey, identity.fingerprint);
 	}
 
 	return identity;
 }
 
-export async function trustPeerIdentity(username) {
+export async function trustPeerIdentity(owner, username) {
 	const identity = await fetchPeerIdentity(username);
-	await storePinnedPeerKey(username, identity.rawPublicKey, identity.fingerprint);
-	await confirmPeerKey(username);
+	await storePinnedPeerKey(owner, username, identity.rawPublicKey, identity.fingerprint);
+	await confirmPeerKey(owner, username);
 	return identity;
 }
 
-export async function getSharedKey(username) {
-	const privateKey = await getPrivateKey();
+export async function getSharedKey(owner, username) {
+	const privateKey = await getPrivateKey(owner);
 	if (!privateKey) {
 		throw new Error('No local identity; run initializeIdentity first');
 	}
 
-	const identity = await verifyPeerIdentity(username);
+	const identity = await verifyPeerIdentity(owner, username);
 	return deriveSharedKey(privateKey, identity.publicKey);
 }

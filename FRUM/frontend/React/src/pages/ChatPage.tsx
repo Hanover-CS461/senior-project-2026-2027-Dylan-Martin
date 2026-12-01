@@ -25,6 +25,8 @@ import {
 	decryptMessage,
 	encryptMessage,
 	getSharedKey,
+	initializeIdentity,
+	publishPublicKey,
 	trustPeerIdentity,
 	verifyPeerIdentity
 } from '../../../src/crypto/cryptoKeys.js';
@@ -106,9 +108,9 @@ function ChatPage() {
 			setMessages([])
 
 			const peer = friendRef.current
-			if (peer) {
-				void deleteMessagesForPeer(peer).catch(() => {})
-				void deleteDerivedKey(peer).catch(() => {})
+			if (peer && username) {
+				void deleteMessagesForPeer(username, peer).catch(() => {})
+				void deleteDerivedKey(username, peer).catch(() => {})
 			}
 			return
 		}
@@ -117,7 +119,8 @@ function ChatPage() {
 	}
 
 	const readHistory = async (peer: string, key: CryptoKey) => {
-		const stored = await getMessagesForPeer(peer)
+		if (!username) return []
+		const stored = await getMessagesForPeer(username, peer)
 		const loaded: ChatMessage[] = []
 
 		for (const m of stored as StoredMessage[]) {
@@ -171,7 +174,23 @@ function ChatPage() {
 			}
 			return res.json()
 		})
-		.then(data => {
+		.then(async data => {
+			// A valid session can outlive local keys (e.g. after a storage upgrade),
+			// so make sure this account has a usable identity before chat mounts.
+			try {
+				const existing = await getIdentity(data.username)
+				if (!existing) {
+					const identity = await initializeIdentity(data.username)
+					try {
+						await publishPublicKey(data.username, identity)
+					} catch (error) {
+						console.error('key publish error:', error)
+					}
+				}
+			} catch (error) {
+				console.error('identity setup error:', error)
+			}
+
 			setUsername(data.username);
 			setAuthenticated(true);
 			setUnauthenticated(false);
@@ -188,17 +207,17 @@ function ChatPage() {
 	}, []);
 
 	useEffect(() => {
-		if (!authenticated) return
+		if (!authenticated || !username) return
 
-		getIdentity()
+		getIdentity(username)
 			.then((identity) => {
 				if (identity) setOwnFingerprint(identity.fingerprint)
 			})
 			.catch(() => {})
-	}, [authenticated])
+	}, [authenticated, username])
 
 	useEffect(() => {
-		if (!authenticated || !friend) {
+		if (!authenticated || !friend || !username) {
 			setVerifiedPeer(null)
 			setTofuError(null)
 			setPeerFingerprint(null)
@@ -221,9 +240,9 @@ function ChatPage() {
 		applySharedKey(null)
 		setMessages([])
 
-		verifyPeerIdentity(friend)
+		verifyPeerIdentity(username, friend)
 			.then(async (identity) => {
-				const pinned = await getPinnedPeerKey(friend)
+				const pinned = await getPinnedPeerKey(username, friend)
 				if (cancelled) return
 
 				setVerifiedPeer(friend)
@@ -241,10 +260,10 @@ function ChatPage() {
 		return () => {
 			cancelled = true
 		}
-	}, [authenticated, friend])
+	}, [authenticated, friend, username])
 
 	useEffect(() => {
-		if (!authenticated) return
+		if (!authenticated || !username) return
 
 		const protocol = location.protocol === 'https:' ? 'wss' : 'ws'
 		const socket = new WebSocket(`${protocol}://${location.host}/ws`)
@@ -284,7 +303,7 @@ function ChatPage() {
 
 			if (msg.type === 'chat') {
 				try {
-					await verifyPeerIdentity(msg.from)
+					await verifyPeerIdentity(username, msg.from)
 				} catch (error) {
 					if (msg.from === friendRef.current) {
 						showVerificationError(error)
@@ -295,7 +314,7 @@ function ChatPage() {
 				try {
 					const key = msg.from === friendRef.current && sharedKeyRef.current
 						? sharedKeyRef.current
-						: await getSharedKey(msg.from)
+						: await getSharedKey(username, msg.from)
 
 					await decryptMessage(key, {
 						iv: base64ToBytes(msg.iv),
@@ -304,7 +323,7 @@ function ChatPage() {
 
 					const messageId = typeof msg.messageId === 'string' && msg.messageId ? msg.messageId : crypto.randomUUID()
 					const timestamp = Number(msg.timestamp) || Date.now()
-					await storeMessage(msg.from, msg.ciphertext, msg.iv, 'in', messageId, timestamp)
+					await storeMessage(username, msg.from, msg.ciphertext, msg.iv, 'in', messageId, timestamp)
 					if (msg.mailboxId) {
 						socket.send(JSON.stringify({ type: 'mailbox-ack', id: msg.mailboxId }))
 					}
@@ -343,7 +362,7 @@ function ChatPage() {
 			socket.close()
 			socketRef.current = null
 		}
-	}, [authenticated])
+	}, [authenticated, username])
 
 	useEffect(() => {
 		if (!authenticated) return
@@ -364,23 +383,24 @@ function ChatPage() {
 	}, [authenticated])
 
 	useEffect(() => {
-		if (!friendsLoaded || !friend) return
+		if (!friendsLoaded || !friend || !username) return
 		const stillFriend = friends.some(
 			(doc) => (doc.sender === username ? doc.recipient : doc.sender) === friend
 		)
 		if (stillFriend) return
 
-		void deleteMessagesForPeer(friend).catch(() => {})
-		void deleteDerivedKey(friend).catch(() => {})
-		void deletePinnedPeerKey(friend).catch(() => {})
+		void deleteMessagesForPeer(username, friend).catch(() => {})
+		void deleteDerivedKey(username, friend).catch(() => {})
+		void deletePinnedPeerKey(username, friend).catch(() => {})
 	}, [friendsLoaded, friend, friends, username])
 
 	const activateSecret = async (peer: string) => {
+		if (!username) return
 		try {
-			let key = await getDerivedKey(peer)
+			let key = await getDerivedKey(username, peer)
 			if (!key) {
-				key = await getSharedKey(peer)
-				await storeDerivedKey(peer, key)
+				key = await getSharedKey(username, peer)
+				await storeDerivedKey(username, peer, key)
 			}
 			applySharedKey(key)
 			setSecretError(null)
@@ -391,8 +411,8 @@ function ChatPage() {
 	}
 
 	const confirmFingerprint = async () => {
-		if (!friend) return
-		const confirmed = await confirmPeerKey(friend)
+		if (!friend || !username) return
+		const confirmed = await confirmPeerKey(username, friend)
 		if (!confirmed) return
 		setFingerprintConfirmed(true)
 		setSecretError(null)
@@ -400,11 +420,11 @@ function ChatPage() {
 	}
 
 	const trustNewPeerKey = async () => {
-		if (!friend) return
+		if (!friend || !username) return
 		try {
-			await deleteMessagesForPeer(friend)
-			await deleteDerivedKey(friend)
-			const identity = await trustPeerIdentity(friend)
+			await deleteMessagesForPeer(username, friend)
+			await deleteDerivedKey(username, friend)
+			const identity = await trustPeerIdentity(username, friend)
 			setPeerFingerprint(identity.fingerprint)
 			setPinnedFingerprint(null)
 			setKeyChanged(false)
@@ -423,12 +443,12 @@ function ChatPage() {
 	const sendMessage = async () => {
 		const text = draft.trim()
 		const key = sharedKeyRef.current
-		if (!text || !friend || !key || !fingerprintConfirmed) return
+		if (!text || !friend || !key || !fingerprintConfirmed || !username) return
 		if (socketRef.current?.readyState !== WebSocket.OPEN) return
 
 		let identity
 		try {
-			identity = await verifyPeerIdentity(friend)
+			identity = await verifyPeerIdentity(username, friend)
 			setPeerFingerprint(identity.fingerprint)
 			setTofuError(null)
 		} catch (error) {
@@ -451,7 +471,7 @@ function ChatPage() {
 				messageId
 			}))
 
-			await storeMessage(friend, ciphertextValue, ivValue, 'out', messageId, timestamp)
+			await storeMessage(username, friend, ciphertextValue, ivValue, 'out', messageId, timestamp)
 			await loadHistory(friend, key)
 			setDraft('')
 			setSecretError(null)

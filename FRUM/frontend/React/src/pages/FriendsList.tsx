@@ -34,10 +34,10 @@ function FriendsPage() {
         setActivePanel(current => current === panel ? null : panel)
     }
 
-    const purgeFriendData = async (friend: string) => {
-        await deleteMessagesForPeer(friend).catch(() => {})
-        await deleteDerivedKey(friend).catch(() => {})
-        await deletePinnedPeerKey(friend).catch(() => {})
+    const purgeFriendData = async (owner: string, friend: string) => {
+        await deleteMessagesForPeer(owner, friend).catch(() => {})
+        await deleteDerivedKey(owner, friend).catch(() => {})
+        await deletePinnedPeerKey(owner, friend).catch(() => {})
     }
 
     const loadPending = async () => {
@@ -85,7 +85,7 @@ function FriendsPage() {
                     await fetch(`/api/friends/friends/${encodeURIComponent(other)}`, {
                         method: 'DELETE'
                     })
-                    await purgeFriendData(other)
+                    await purgeFriendData(me, other)
                 } else {
                     existing.push(doc)
                 }
@@ -111,7 +111,7 @@ function FriendsPage() {
         }
         if (!res.ok) return
 
-        await purgeFriendData(friend)
+        await purgeFriendData(username, friend)
         await loadPending()
         await loadFriends(username)
     }

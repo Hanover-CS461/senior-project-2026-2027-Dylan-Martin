@@ -25,7 +25,7 @@ function LoginPage() {
 			} else {
 				const data = await res.json()
 				try {
-					const identity = await initializeIdentity()
+					const identity = await initializeIdentity(data.username)
 					await publishPublicKey(data.username, identity)
 				} catch (identityError) {
 					console.error('identity error:', identityError)

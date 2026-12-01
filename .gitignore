@@ -10,3 +10,5 @@ docs/notes.txt
 .env
 .env.*
 !.env.example
+
+temp.*
