@@ -96,19 +96,17 @@ router.post('/login', loginAttemptLimiter, async (req, res) => {
     }
 });
 
-router.delete('/logout', async (req, res) => {
-    try {
-        await new Promise((resolve, reject) => {
-            req.session.destroy((err) => {
-                if (err) return reject(err);
-                resolve();
-            });
-            res.clearCookie('connect.sid');
-            res.status(200).json('Logged out');
+router.delete('/logout', (req, res) => {
+    req.session.destroy((error) => {
+        if (error) return res.status(500).json({ error: 'failed to logout' });
+
+        res.clearCookie('connect.sid', {
+            httpOnly: true,
+            sameSite: 'lax',
+            secure: process.env.NODE_ENV === 'production'
         });
-    } catch (error) {
-        res.status(500).json({ error: 'failed to logout' });
-    }
+        return res.status(200).json('Logged out');
+    });
 });
 
 router.get('/me', isAuthenticated, (req, res) => {
