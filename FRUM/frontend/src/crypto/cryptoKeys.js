@@ -32,7 +32,9 @@ export async function importPublicKey(jwk) {
 }
 
 export function formatFingerprint(buffer) {
-	return Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, '0')).join(':');
+	return Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, '0')).join(
+		':'
+	);
 }
 
 export async function fingerprintPublicKey(publicKey) {

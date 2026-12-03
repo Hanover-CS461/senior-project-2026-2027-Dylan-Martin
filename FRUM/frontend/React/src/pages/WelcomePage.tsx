@@ -1,10 +1,10 @@
-import club from '../assets/club.png'
-import diamond from '../assets/diamond.png'
-import heart from '../assets/heart.png'
-import logo from '../assets/FRUM.png'
-import spade from '../assets/spade.png'
-import { Link } from 'react-router'
-import '../styles/welcome.css'
+import club from '../assets/club.png';
+import diamond from '../assets/diamond.png';
+import heart from '../assets/heart.png';
+import logo from '../assets/FRUM.png';
+import spade from '../assets/spade.png';
+import { Link } from 'react-router';
+import '../styles/welcome.css';
 
 function WelcomePage() {
 	return (
@@ -43,7 +43,7 @@ function WelcomePage() {
 				</div>
 			</section>
 		</main>
-	)
+	);
 }
 
-export default WelcomePage
+export default WelcomePage;

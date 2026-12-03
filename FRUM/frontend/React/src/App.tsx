@@ -1,10 +1,10 @@
-import { Navigate, Routes, Route } from 'react-router'
-import ChatPage from './pages/ChatPage'
-import LoginPage from './pages/LoginPage'
-import SignupPage from './pages/SignupPage'
-import WelcomePage from './pages/WelcomePage'
-import ProfilePage from './pages/ProfilePage'
-import FriendsPage from './pages/FriendsList'
+import { Navigate, Routes, Route } from 'react-router';
+import ChatPage from './pages/ChatPage';
+import LoginPage from './pages/LoginPage';
+import SignupPage from './pages/SignupPage';
+import WelcomePage from './pages/WelcomePage';
+import ProfilePage from './pages/ProfilePage';
+import FriendsPage from './pages/FriendsList';
 
 function App() {
 	return (
@@ -18,7 +18,7 @@ function App() {
 			<Route path="/friendsList" element={<FriendsPage />} />
 			<Route path="*" element={<Navigate to="/chat" replace />} />
 		</Routes>
-	)
+	);
 }
 
-export default App
+export default App;

@@ -336,7 +336,15 @@ export async function deleteDerivedKey(owner, peer) {
 	});
 }
 
-export function storeMessage(owner, peer, ciphertext, iv, direction, messageId, timestamp = Date.now()) {
+export function storeMessage(
+	owner,
+	peer,
+	ciphertext,
+	iv,
+	direction,
+	messageId,
+	timestamp = Date.now()
+) {
 	return putItem('messages', { owner, peer, ciphertext, iv, direction, messageId, timestamp });
 }
 
@@ -350,6 +358,7 @@ export async function getMessagesForPeer(owner, peer) {
 export async function deleteMessagesForPeer(owner, peer) {
 	const messages = await getAllItems('messages');
 	for (const message of messages) {
-		if (message.owner === owner && message.peer === peer) await deleteItem('messages', message.id);
+		if (message.owner === owner && message.peer === peer)
+			await deleteItem('messages', message.id);
 	}
 }

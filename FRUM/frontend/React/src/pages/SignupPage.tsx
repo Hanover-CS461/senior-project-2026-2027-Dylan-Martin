@@ -1,37 +1,37 @@
-import { useState } from 'react'
-import { Link, useNavigate } from 'react-router'
-import '../styles/auth.css'
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router';
+import '../styles/auth.css';
 
 function SignupPage() {
-	const navigate = useNavigate()
-	const [status, setStatus] = useState('empty')
-	const [username, setUsername] = useState('')
-	const [password, setPassword] = useState('')
-	const [errorMessage, setErrorMessage] = useState('')
+	const navigate = useNavigate();
+	const [status, setStatus] = useState('empty');
+	const [username, setUsername] = useState('');
+	const [password, setPassword] = useState('');
+	const [errorMessage, setErrorMessage] = useState('');
 	const handleSignup = async () => {
-		setStatus('loading')
-		setErrorMessage('')
+		setStatus('loading');
+		setErrorMessage('');
 		try {
 			const res = await fetch('/api/credential/signup', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ username, password }),
-			})
+				body: JSON.stringify({ username, password })
+			});
 			if (!res.ok) {
-				setStatus('error')
-				const errorData = await res.json()
-				setErrorMessage(errorData['error'])
+				setStatus('error');
+				const errorData = await res.json();
+				setErrorMessage(errorData['error']);
 			} else {
-				setStatus('success')
+				setStatus('success');
 			}
 		} catch (error) {
-			console.error('network error: ', error)
-			setStatus('error') // only for network failure / server down
+			console.error('network error: ', error);
+			setStatus('error'); // only for network failure / server down
 		}
-	}
+	};
 
 	function goToLogin() {
-		navigate("/login")
+		navigate('/login');
 	}
 
 	return (
@@ -41,14 +41,12 @@ function SignupPage() {
 				<p className="signup__note">Make your mark in the registry.</p>
 			</div>
 			<div className="signup__input">
-				{status === 'error' && (
-					<p className="input__error">{errorMessage}</p>
-				)}
-				{status === 'loading' && (
-					<p className="input__loading">Please wait</p>
-				)}
+				{status === 'error' && <p className="input__error">{errorMessage}</p>}
+				{status === 'loading' && <p className="input__loading">Please wait</p>}
 				{status === 'success' && (
-					<button className="input__success" onClick={ goToLogin }>Go Login</button>
+					<button className="input__success" onClick={goToLogin}>
+						Go Login
+					</button>
 				)}
 				<input
 					className="input__username"
@@ -56,7 +54,7 @@ function SignupPage() {
 					placeholder="username"
 					maxLength={32}
 					value={username}
-					onChange={e => setUsername(e.target.value)}
+					onChange={(e) => setUsername(e.target.value)}
 				/>
 				<input
 					className="input__password"
@@ -65,10 +63,14 @@ function SignupPage() {
 					minLength={8}
 					maxLength={1024}
 					value={password}
-					onChange={e => setPassword(e.target.value)}
+					onChange={(e) => setPassword(e.target.value)}
 				/>
-				<p className="input__hint">At least 8 characters, including a letter and a number.</p>
-				<button className="input__signup" onClick={handleSignup}>Sign Up</button>
+				<p className="input__hint">
+					At least 8 characters, including a letter and a number.
+				</p>
+				<button className="input__signup" onClick={handleSignup}>
+					Sign Up
+				</button>
 			</div>
 			<div className="signup__login">
 				<Link to="/login" className="signup__button">
@@ -76,7 +78,7 @@ function SignupPage() {
 				</Link>
 			</div>
 		</main>
-	)
+	);
 }
 
-export default SignupPage
+export default SignupPage;

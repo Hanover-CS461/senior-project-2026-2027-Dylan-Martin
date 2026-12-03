@@ -56,7 +56,7 @@
 	font-family: var(--body);
 	color: var(--error);
 	background: var(--error_bg);
-	border: 1px solid #B33A2B;
+	border: 1px solid #b33a2b;
 }
 
 .input__hint {
@@ -254,7 +254,7 @@
 .account__error {
 	color: var(--error);
 	background: var(--error_bg);
-	border-color: #B33A2B;
+	border-color: #b33a2b;
 }
 
 .account__button:disabled {
