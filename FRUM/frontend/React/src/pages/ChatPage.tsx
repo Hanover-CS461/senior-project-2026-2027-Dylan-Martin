@@ -4,31 +4,22 @@ import '../styles/auth.css';
 import '../styles/chat.css';
 import { useEffect, useRef, useState } from 'react';
 import {
-	confirmPeerKey,
-	deleteDerivedKey,
-	deleteMessagesForPeer,
-	getDerivedKey,
-	getIdentity,
-	getPinnedPeerKey,
-	storeDerivedKey
-} from '../../../src/storage/indexDatabase.js';
-import {
 	bytesToBase64,
 	encryptMessage,
 	getSharedKey,
-	trustPeerIdentity,
 	verifyPeerIdentity
 } from '../../../src/crypto/cryptoKeys.js';
 import { ChatHeader } from '../components/chat/ChatHeader';
 import { ChatStart } from '../components/chat/ChatStart';
 import { ChatThread } from '../components/chat/ChatThread';
+import { useConversation } from '../hooks/useConversation';
 import { useFriends } from '../hooks/useFriends';
+import { usePeerTrust } from '../hooks/usePeerTrust';
 import { useSessionCheck } from '../hooks/useSessionCheck';
-import { readHistory, storeIncomingMessage, storeOutgoingMessage } from '../lib/messages';
-import type { ChatMessage, FriendDoc, KeyChangeError } from '../lib/chatTypes';
+import { storeIncomingMessage, storeOutgoingMessage } from '../lib/messages';
+import type { FriendDoc } from '../lib/chatTypes';
 
 function ChatPage() {
-	const [messages, setMessages] = useState<ChatMessage[]>([]);
 	const [statuses, setStatuses] = useState<Record<string, 'delivered' | 'viewed'>>({});
 	const [draft, setDraft] = useState('');
 	const [onlineFriends, setOnlineFriends] = useState<string[]>([]);
@@ -48,124 +39,44 @@ function ChatPage() {
 		loadError: friendsLoadError,
 		retry: retryFriends
 	} = useFriends({ authenticated, username, friend, onUnauthenticated: markUnauthenticated });
-	const [verifiedPeer, setVerifiedPeer] = useState<string | null>(null);
-	const [tofuError, setTofuError] = useState<string | null>(null);
-	const [ownFingerprint, setOwnFingerprint] = useState<string | null>(null);
-	const [peerFingerprint, setPeerFingerprint] = useState<string | null>(null);
-	const [fingerprintConfirmed, setFingerprintConfirmed] = useState(false);
-	const [sharedKey, setSharedKey] = useState<CryptoKey | null>(null);
-	const [secretError, setSecretError] = useState<string | null>(null);
-	const [keyChanged, setKeyChanged] = useState(false);
-	const [pinnedFingerprint, setPinnedFingerprint] = useState<string | null>(null);
 	const socketRef = useRef<WebSocket | null>(null);
-	const sharedKeyRef = useRef<CryptoKey | null>(null);
 	const friendRef = useRef<string | undefined>(friend);
-
-	const applySharedKey = (key: CryptoKey | null) => {
-		sharedKeyRef.current = key;
-		setSharedKey(key);
-	};
-
-	const showVerificationError = (error: unknown) => {
-		if (error instanceof Error && (error as KeyChangeError).code === 'KEY_CHANGED') {
-			const keyError = error as KeyChangeError;
-			setTofuError(error.message);
-			setPeerFingerprint(keyError.fingerprint ?? null);
-			setPinnedFingerprint(keyError.pinnedFingerprint ?? null);
-			setKeyChanged(true);
-			setFingerprintConfirmed(false);
-			applySharedKey(null);
-			setMessages([]);
-
-			const peer = friendRef.current;
-			if (peer && username) {
-				void deleteDerivedKey(username, peer).catch(() => {});
-			}
-			return;
-		}
-
-		setTofuError(error instanceof Error ? error.message : 'Key verification failed');
-	};
-
-	const loadHistory = async (peer: string, key: CryptoKey) => {
-		if (!username) return;
-		const history = await readHistory(username, peer, key);
-		setMessages(history);
-
-		const socket = socketRef.current;
-		if (socket?.readyState === WebSocket.OPEN) {
-			for (const message of history) {
-				if (message.from !== username && message.messageId) {
-					socket.send(
-						JSON.stringify({
-							type: 'chat-viewed',
-							messageId: message.messageId,
-							to: peer
-						})
-					);
-				}
-			}
-		}
-	};
+	const {
+		messages,
+		sharedKey,
+		sharedKeyRef,
+		secretError,
+		setMessages,
+		setSecretError,
+		loadHistory,
+		activateSecret,
+		clearConversation,
+		resetConversation
+	} = useConversation({ username, socketRef });
+	const {
+		verifiedPeer,
+		tofuError,
+		ownFingerprint,
+		peerFingerprint,
+		fingerprintConfirmed,
+		keyChanged,
+		pinnedFingerprint,
+		showVerificationError,
+		confirmFingerprint,
+		trustNewPeerKey
+	} = usePeerTrust({
+		authenticated,
+		username,
+		friend,
+		onSecretReady: activateSecret,
+		onClearConversation: clearConversation,
+		onResetConversation: resetConversation,
+		onError: setSecretError
+	});
 
 	useEffect(() => {
 		friendRef.current = friend;
 	}, [friend]);
-	useEffect(() => {
-		if (!authenticated || !username) return;
-
-		getIdentity(username)
-			.then((identity) => {
-				if (identity) setOwnFingerprint(identity.fingerprint);
-			})
-			.catch(() => {});
-	}, [authenticated, username]);
-
-	useEffect(() => {
-		if (!authenticated || !friend || !username) {
-			setVerifiedPeer(null);
-			setTofuError(null);
-			setPeerFingerprint(null);
-			setFingerprintConfirmed(false);
-			setSecretError(null);
-			setKeyChanged(false);
-			setPinnedFingerprint(null);
-			applySharedKey(null);
-			return;
-		}
-
-		let cancelled = false;
-		setVerifiedPeer(null);
-		setTofuError(null);
-		setPeerFingerprint(null);
-		setFingerprintConfirmed(false);
-		setSecretError(null);
-		setKeyChanged(false);
-		setPinnedFingerprint(null);
-		applySharedKey(null);
-		setMessages([]);
-
-		verifyPeerIdentity(username, friend)
-			.then(async (identity) => {
-				const pinned = await getPinnedPeerKey(username, friend);
-				if (cancelled) return;
-
-				setVerifiedPeer(friend);
-				setPeerFingerprint(identity.fingerprint);
-				setFingerprintConfirmed(Boolean(pinned?.confirmed));
-
-				if (pinned?.confirmed) await activateSecret(friend);
-			})
-			.catch((error) => {
-				if (!cancelled) {
-					showVerificationError(error);
-				}
-			});
-
-		return () => {
-			cancelled = true;
-		};
-	}, [authenticated, friend, username]);
 
 	useEffect(() => {
 		if (!authenticated || !username) return;
@@ -286,67 +197,14 @@ function ChatPage() {
 		};
 	}, [authenticated, username]);
 
-	const activateSecret = async (peer: string) => {
-		if (!username) return;
-		try {
-			let key = await getDerivedKey(username, peer);
-			if (!key) {
-				key = await getSharedKey(username, peer);
-				await storeDerivedKey(username, peer, key);
-			}
-			applySharedKey(key);
-			setSecretError(null);
-			await loadHistory(peer, key);
-		} catch (error) {
-			setSecretError(
-				error instanceof Error ? error.message : 'Failed to prepare shared secret'
-			);
-		}
-	};
-
-	const confirmFingerprint = async () => {
-		if (!friend || !username) return;
-		const confirmed = await confirmPeerKey(username, friend);
-		if (!confirmed) return;
-		setFingerprintConfirmed(true);
-		setSecretError(null);
-		await activateSecret(friend);
-	};
-
-	const trustNewPeerKey = async () => {
-		if (!friend || !username) return;
-		try {
-			await deleteMessagesForPeer(username, friend);
-			await deleteDerivedKey(username, friend);
-			const identity = await trustPeerIdentity(username, friend);
-			setPeerFingerprint(identity.fingerprint);
-			setPinnedFingerprint(null);
-			setKeyChanged(false);
-			setTofuError(null);
-			setVerifiedPeer(friend);
-			setFingerprintConfirmed(true);
-			setSecretError(null);
-			applySharedKey(null);
-			setMessages([]);
-			await activateSecret(friend);
-		} catch (error) {
-			setSecretError(
-				error instanceof Error ? error.message : 'Failed to trust new fingerprint'
-			);
-		}
-	};
-
 	const sendMessage = async () => {
 		const text = draft.trim();
 		const key = sharedKeyRef.current;
 		if (!text || !friend || !key || !fingerprintConfirmed || !username) return;
 		if (socketRef.current?.readyState !== WebSocket.OPEN) return;
 
-		let identity;
 		try {
-			identity = await verifyPeerIdentity(username, friend);
-			setPeerFingerprint(identity.fingerprint);
-			setTofuError(null);
+			await verifyPeerIdentity(username, friend);
 		} catch (error) {
 			showVerificationError(error);
 			return;
