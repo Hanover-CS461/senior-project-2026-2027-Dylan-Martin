@@ -14,15 +14,11 @@ import {
 	deletePinnedPeerKey,
 	getDerivedKey,
 	getIdentity,
-	getMessagesForPeer,
 	getPinnedPeerKey,
-	storeDerivedKey,
-	storeMessage
+	storeDerivedKey
 } from '../../../src/storage/indexDatabase.js';
 import {
-	base64ToBytes,
 	bytesToBase64,
-	decryptMessage,
 	encryptMessage,
 	getSharedKey,
 	initializeIdentity,
@@ -30,40 +26,9 @@ import {
 	trustPeerIdentity,
 	verifyPeerIdentity
 } from '../../../src/crypto/cryptoKeys.js';
-
-type ChatMessage = {
-	id: string;
-	messageId: string;
-	from: string;
-	text: string;
-	timestamp: number;
-};
-
-type FriendDoc = {
-	_id: string;
-	sender: string;
-	recipient: string;
-};
-
-type StoredMessage = {
-	id: number;
-	peer: string;
-	ciphertext: string;
-	iv: string;
-	direction: string;
-	messageId?: string;
-	timestamp: number;
-};
-
-type KeyChangeError = Error & {
-	code?: string;
-	fingerprint?: string;
-	pinnedFingerprint?: string;
-};
-
-function formatMessageTime(timestamp: number) {
-	return new Date(timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-}
+import { formatMessageTime } from '../lib/chatTime';
+import { readHistory, storeIncomingMessage, storeOutgoingMessage } from '../lib/messages';
+import type { ChatMessage, FriendDoc, KeyChangeError } from '../lib/chatTypes';
 
 function ChatPage() {
 	const [username, setUsername] = useState<string | null>(null);
@@ -120,39 +85,9 @@ function ChatPage() {
 		setTofuError(error instanceof Error ? error.message : 'Key verification failed');
 	};
 
-	const readHistory = async (peer: string, key: CryptoKey) => {
-		if (!username) return [];
-		const stored = await getMessagesForPeer(username, peer);
-		const loaded: ChatMessage[] = [];
-		const seen = new Set<string>();
-
-		for (const m of stored as StoredMessage[]) {
-			if (!m.iv || !m.ciphertext) continue;
-			const dedupeId = m.messageId ?? String(m.id);
-			if (seen.has(dedupeId)) continue;
-			seen.add(dedupeId);
-			try {
-				const text = await decryptMessage(key, {
-					iv: base64ToBytes(m.iv),
-					ciphertext: base64ToBytes(m.ciphertext)
-				});
-				loaded.push({
-					id: String(m.id),
-					messageId: m.messageId ?? String(m.id),
-					from: m.direction === 'out' ? (username ?? 'me') : m.peer,
-					text,
-					timestamp: m.timestamp
-				});
-			} catch {
-				continue;
-			}
-		}
-
-		return loaded;
-	};
-
 	const loadHistory = async (peer: string, key: CryptoKey) => {
-		const history = await readHistory(peer, key);
+		if (!username) return;
+		const history = await readHistory(username, peer, key);
 		setMessages(history);
 
 		const socket = socketRef.current;
@@ -356,32 +291,20 @@ function ChatPage() {
 							? msg.messageId
 							: crypto.randomUUID();
 					const timestamp = Number(msg.timestamp) || Date.now();
-					const stored = (await getMessagesForPeer(
-						username,
-						msg.from
-					)) as StoredMessage[];
-					const alreadyStored = stored.some((message) => message.messageId === messageId);
 
 					const key =
 						msg.from === friendRef.current && sharedKeyRef.current
 							? sharedKeyRef.current
 							: await getSharedKey(username, msg.from);
 
-					if (!alreadyStored) {
-						await decryptMessage(key, {
-							iv: base64ToBytes(msg.iv),
-							ciphertext: base64ToBytes(msg.ciphertext)
-						});
-						await storeMessage(
-							username,
-							msg.from,
-							msg.ciphertext,
-							msg.iv,
-							'in',
-							messageId,
-							timestamp
-						);
-					}
+					await storeIncomingMessage(
+						username,
+						msg.from,
+						key,
+						{ iv: msg.iv, ciphertext: msg.ciphertext },
+						messageId,
+						timestamp
+					);
 
 					if (msg.mailboxId) {
 						socket.send(JSON.stringify({ type: 'mailbox-ack', id: msg.mailboxId }));
@@ -564,12 +487,10 @@ function ChatPage() {
 				})
 			);
 
-			await storeMessage(
+			await storeOutgoingMessage(
 				username,
 				friend,
-				ciphertextValue,
-				ivValue,
-				'out',
+				{ iv: ivValue, ciphertext: ciphertextValue },
 				messageId,
 				timestamp
 			);
