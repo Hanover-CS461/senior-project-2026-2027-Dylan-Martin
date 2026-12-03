@@ -2,27 +2,25 @@
 import { Navigate, useParams } from 'react-router';
 import '../styles/auth.css';
 import '../styles/chat.css';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import {
 	bytesToBase64,
 	encryptMessage,
-	getSharedKey,
 	verifyPeerIdentity
 } from '../../../src/crypto/cryptoKeys.js';
 import { ChatHeader } from '../components/chat/ChatHeader';
 import { ChatStart } from '../components/chat/ChatStart';
 import { ChatThread } from '../components/chat/ChatThread';
+import { useChatSocket } from '../hooks/useChatSocket';
 import { useConversation } from '../hooks/useConversation';
 import { useFriends } from '../hooks/useFriends';
 import { usePeerTrust } from '../hooks/usePeerTrust';
 import { useSessionCheck } from '../hooks/useSessionCheck';
-import { storeIncomingMessage, storeOutgoingMessage } from '../lib/messages';
+import { storeOutgoingMessage } from '../lib/messages';
 import type { FriendDoc } from '../lib/chatTypes';
 
 function ChatPage() {
-	const [statuses, setStatuses] = useState<Record<string, 'delivered' | 'viewed'>>({});
 	const [draft, setDraft] = useState('');
-	const [onlineFriends, setOnlineFriends] = useState<string[]>([]);
 	const { friend } = useParams();
 	const {
 		username,
@@ -40,18 +38,17 @@ function ChatPage() {
 		retry: retryFriends
 	} = useFriends({ authenticated, username, friend, onUnauthenticated: markUnauthenticated });
 	const socketRef = useRef<WebSocket | null>(null);
-	const friendRef = useRef<string | undefined>(friend);
 	const {
 		messages,
 		sharedKey,
 		sharedKeyRef,
 		secretError,
-		setMessages,
 		setSecretError,
 		loadHistory,
 		activateSecret,
 		clearConversation,
-		resetConversation
+		resetConversation,
+		appendSystemMessage
 	} = useConversation({ username, socketRef });
 	const {
 		verifiedPeer,
@@ -73,129 +70,17 @@ function ChatPage() {
 		onResetConversation: resetConversation,
 		onError: setSecretError
 	});
-
-	useEffect(() => {
-		friendRef.current = friend;
-	}, [friend]);
-
-	useEffect(() => {
-		if (!authenticated || !username) return;
-
-		const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
-		const socket = new WebSocket(`${protocol}://${location.host}/ws`);
-		socketRef.current = socket;
-
-		socket.onopen = () => {
-			socket.send(JSON.stringify({ type: 'chat-ready' }));
-		};
-
-		socket.onmessage = async (event) => {
-			let msg;
-			try {
-				msg = JSON.parse(event.data);
-			} catch {
-				return;
-			}
-
-			if (msg.type === 'presence') {
-				setOnlineFriends((prev) => {
-					const next = new Set(prev);
-					if (msg.online) {
-						next.add(msg.username);
-					} else {
-						next.delete(msg.username);
-					}
-					return [...next];
-				});
-				return;
-			}
-
-			if (msg.type === 'chat-status') {
-				if (
-					(msg.status === 'delivered' || msg.status === 'viewed') &&
-					typeof msg.messageId === 'string'
-				) {
-					setStatuses((prev) => ({ ...prev, [msg.messageId]: msg.status }));
-				}
-				return;
-			}
-
-			if (msg.type === 'chat') {
-				try {
-					await verifyPeerIdentity(username, msg.from);
-				} catch (error) {
-					if (msg.from === friendRef.current) {
-						showVerificationError(error);
-					}
-					return;
-				}
-
-				try {
-					const messageId =
-						typeof msg.messageId === 'string' && msg.messageId
-							? msg.messageId
-							: crypto.randomUUID();
-					const timestamp = Number(msg.timestamp) || Date.now();
-
-					const key =
-						msg.from === friendRef.current && sharedKeyRef.current
-							? sharedKeyRef.current
-							: await getSharedKey(username, msg.from);
-
-					await storeIncomingMessage(
-						username,
-						msg.from,
-						key,
-						{ iv: msg.iv, ciphertext: msg.ciphertext },
-						messageId,
-						timestamp
-					);
-
-					if (msg.mailboxId) {
-						socket.send(JSON.stringify({ type: 'mailbox-ack', id: msg.mailboxId }));
-					}
-					if (msg.from === friendRef.current && sharedKeyRef.current) {
-						await loadHistory(msg.from, key);
-					}
-				} catch (error) {
-					if (msg.from === friendRef.current) {
-						setSecretError('Unable to decrypt incoming message');
-					}
-					return;
-				}
-			} else if (msg.type === 'chat-mailbox') {
-				const ttl = Number(msg.ttlSeconds) || 86400;
-				const amount = ttl >= 3600 ? Math.round(ttl / 3600) : ttl;
-				const unit = ttl >= 3600 ? 'hour' : 'second';
-				setMessages((prev) => [
-					...prev,
-					{
-						id: crypto.randomUUID(),
-						messageId: crypto.randomUUID(),
-						from: 'system',
-						text: `${msg.to} has ${amount} ${unit}${amount === 1 ? '' : 's'} to view this message`,
-						timestamp: Date.now()
-					}
-				]);
-			} else if (msg.type === 'chat-error') {
-				setMessages((prev) => [
-					...prev,
-					{
-						id: crypto.randomUUID(),
-						messageId: crypto.randomUUID(),
-						from: 'system',
-						text: `Message to ${msg.to} could not be delivered`,
-						timestamp: Date.now()
-					}
-				]);
-			}
-		};
-
-		return () => {
-			socket.close();
-			socketRef.current = null;
-		};
-	}, [authenticated, username]);
+	const { onlineFriends, statuses } = useChatSocket({
+		authenticated,
+		username,
+		friend,
+		socketRef,
+		sharedKeyRef,
+		onHistoryLoaded: loadHistory,
+		onVerificationError: showVerificationError,
+		onSystemMessage: appendSystemMessage,
+		onSecretError: setSecretError
+	});
 
 	const sendMessage = async () => {
 		const text = draft.trim();

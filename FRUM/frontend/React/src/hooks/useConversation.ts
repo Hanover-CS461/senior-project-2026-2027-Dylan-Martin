@@ -26,6 +26,7 @@ type ConversationState = {
 	activateSecret: (peer: string) => Promise<void>;
 	clearConversation: () => void;
 	resetConversation: (peer: string, deleteHistory: boolean) => Promise<void>;
+	appendSystemMessage: (text: string) => void;
 };
 
 export function useConversation({
@@ -71,6 +72,19 @@ export function useConversation({
 		setMessages([]);
 	}, [applySharedKey]);
 
+	const appendSystemMessage = useCallback((text: string) => {
+		setMessages((previous) => [
+			...previous,
+			{
+				id: crypto.randomUUID(),
+				messageId: crypto.randomUUID(),
+				from: 'system',
+				text,
+				timestamp: Date.now()
+			}
+		]);
+	}, []);
+
 	const activateSecret = useCallback(
 		async (peer: string) => {
 			if (!username) return;
@@ -115,6 +129,7 @@ export function useConversation({
 		loadHistory,
 		activateSecret,
 		clearConversation,
-		resetConversation
+		resetConversation,
+		appendSystemMessage
 	};
 }
