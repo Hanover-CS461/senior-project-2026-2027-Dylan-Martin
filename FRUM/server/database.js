@@ -76,7 +76,7 @@ export async function createOfflineMailboxCollection() {
 }
 
 export async function insertOfflineMessage(sender, recipient, iv, ciphertext, messageId) {
-    if (typeof sender !== 'string' || typeof recipient !== 'string') return false;
+    if (typeof sender !== 'string' || typeof recipient !== 'string') return null;
     const result = await OfflineMessages.insertOne({
         sender,
         recipient,
@@ -85,7 +85,8 @@ export async function insertOfflineMessage(sender, recipient, iv, ciphertext, me
         messageId,
         createdAt: new Date()
     });
-    return result.acknowledged;
+    if (!result.acknowledged) return null;
+    return result.insertedId.toString();
 }
 
 export async function getOfflineMessages(recipient) {

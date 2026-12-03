@@ -124,9 +124,13 @@ function ChatPage() {
 		if (!username) return []
 		const stored = await getMessagesForPeer(username, peer)
 		const loaded: ChatMessage[] = []
+		const seen = new Set<string>()
 
 		for (const m of stored as StoredMessage[]) {
 			if (!m.iv || !m.ciphertext) continue
+			const dedupeId = m.messageId ?? String(m.id)
+			if (seen.has(dedupeId)) continue
+			seen.add(dedupeId)
 			try {
 				const text = await decryptMessage(key, {
 					iv: base64ToBytes(m.iv),
@@ -337,18 +341,23 @@ function ChatPage() {
 				}
 
 				try {
+					const messageId = typeof msg.messageId === 'string' && msg.messageId ? msg.messageId : crypto.randomUUID()
+					const timestamp = Number(msg.timestamp) || Date.now()
+					const stored = await getMessagesForPeer(username, msg.from) as StoredMessage[]
+					const alreadyStored = stored.some(message => message.messageId === messageId)
+
 					const key = msg.from === friendRef.current && sharedKeyRef.current
 						? sharedKeyRef.current
 						: await getSharedKey(username, msg.from)
 
-					await decryptMessage(key, {
-						iv: base64ToBytes(msg.iv),
-						ciphertext: base64ToBytes(msg.ciphertext)
-					})
+					if (!alreadyStored) {
+						await decryptMessage(key, {
+							iv: base64ToBytes(msg.iv),
+							ciphertext: base64ToBytes(msg.ciphertext)
+						})
+						await storeMessage(username, msg.from, msg.ciphertext, msg.iv, 'in', messageId, timestamp)
+					}
 
-					const messageId = typeof msg.messageId === 'string' && msg.messageId ? msg.messageId : crypto.randomUUID()
-					const timestamp = Number(msg.timestamp) || Date.now()
-					await storeMessage(username, msg.from, msg.ciphertext, msg.iv, 'in', messageId, timestamp)
 					if (msg.mailboxId) {
 						socket.send(JSON.stringify({ type: 'mailbox-ack', id: msg.mailboxId }))
 					}

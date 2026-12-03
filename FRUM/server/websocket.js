@@ -18,11 +18,16 @@ function sendTo(username, payload) {
     const data = JSON.stringify(payload);
     let delivered = false;
     for (const ws of sockets) {
-        if (ws.readyState === WebSocket.OPEN) {
+        if (ws.readyState !== WebSocket.OPEN) continue;
+        try {
             ws.send(data);
             delivered = true;
+        } catch {
+            sockets.delete(ws);
+            ws.terminate();
         }
     }
+    if (sockets.size === 0) online.delete(username);
     return delivered;
 }
 
@@ -33,11 +38,16 @@ function sendToChat(username, payload) {
     const data = JSON.stringify(payload);
     let delivered = false;
     for (const ws of sockets) {
-        if (ws.chatReady && ws.readyState === WebSocket.OPEN) {
+        if (!ws.chatReady || ws.readyState !== WebSocket.OPEN) continue;
+        try {
             ws.send(data);
             delivered = true;
+        } catch {
+            sockets.delete(ws);
+            ws.terminate();
         }
     }
+    if (sockets.size === 0) online.delete(username);
     return delivered;
 }
 
@@ -158,29 +168,29 @@ export function attachWebSocket(server, sessionMiddleware) {
                 const friendship = await getFriendship(username, to);
                 if (!friendship || friendship.status !== 'accepted') return;
 
+                const mailboxId = await insertOfflineMessage(username, to, iv, ciphertext, messageId);
+                if (!mailboxId) {
+                    sendTo(username, { type: 'chat-error', to, error: 'delivery failed' });
+                    return;
+                }
+
                 const delivered = sendToChat(to, {
                     type: 'chat',
                     from: username,
                     iv,
                     ciphertext,
                     messageId,
-                    timestamp: Date.now()
+                    timestamp: Date.now(),
+                    mailboxId
                 });
-                if (delivered) {
-                    sendTo(username, { type: 'chat-status', messageId, status: 'delivered' });
-                    return;
-                }
 
-                const stored = await insertOfflineMessage(username, to, iv, ciphertext, messageId);
-                if (stored) {
-                    sendTo(username, { type: 'chat-status', messageId, status: 'delivered' });
+                sendTo(username, { type: 'chat-status', messageId, status: 'delivered' });
+                if (!delivered) {
                     sendTo(username, {
                         type: 'chat-mailbox',
                         to,
                         ttlSeconds: getMailboxTtlSeconds()
                     });
-                } else {
-                    sendTo(username, { type: 'chat-error', to, error: 'delivery failed' });
                 }
             } catch (error) {
                 console.error('relay error:', error);
@@ -198,6 +208,7 @@ export function attachWebSocket(server, sessionMiddleware) {
 
             try {
                 const friends = await friendsOf(username);
+                if (online.has(username)) return;
                 for (const friend of friends) {
                     sendTo(friend, { type: 'presence', username, online: false });
                 }
@@ -232,7 +243,7 @@ export function attachWebSocket(server, sessionMiddleware) {
             ws.isAlive = false;
             ws.ping();
         }
-    }, 30000);
+    }, 15000);
     heartbeat.unref();
 
     wss.on('close', () => clearInterval(heartbeat));
