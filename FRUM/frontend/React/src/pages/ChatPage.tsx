@@ -7,7 +7,6 @@ import {
 	confirmPeerKey,
 	deleteDerivedKey,
 	deleteMessagesForPeer,
-	deletePinnedPeerKey,
 	getDerivedKey,
 	getIdentity,
 	getPinnedPeerKey,
@@ -17,32 +16,38 @@ import {
 	bytesToBase64,
 	encryptMessage,
 	getSharedKey,
-	initializeIdentity,
-	publishPublicKey,
 	trustPeerIdentity,
 	verifyPeerIdentity
 } from '../../../src/crypto/cryptoKeys.js';
 import { ChatHeader } from '../components/chat/ChatHeader';
 import { ChatStart } from '../components/chat/ChatStart';
 import { ChatThread } from '../components/chat/ChatThread';
+import { useFriends } from '../hooks/useFriends';
+import { useSessionCheck } from '../hooks/useSessionCheck';
 import { readHistory, storeIncomingMessage, storeOutgoingMessage } from '../lib/messages';
 import type { ChatMessage, FriendDoc, KeyChangeError } from '../lib/chatTypes';
 
 function ChatPage() {
-	const [username, setUsername] = useState<string | null>(null);
-	const [checking, setChecking] = useState(true);
-	const [authenticated, setAuthenticated] = useState(false);
-	const [unauthenticated, setUnauthenticated] = useState(false);
-	const [sessionRetry, setSessionRetry] = useState(0);
 	const [messages, setMessages] = useState<ChatMessage[]>([]);
 	const [statuses, setStatuses] = useState<Record<string, 'delivered' | 'viewed'>>({});
 	const [draft, setDraft] = useState('');
-	const [friends, setFriends] = useState<FriendDoc[]>([]);
-	const [loadingFriends, setLoadingFriends] = useState(false);
-	const [friendsLoaded, setFriendsLoaded] = useState(false);
-	const [friendsLoadError, setFriendsLoadError] = useState(false);
-	const [friendsRetry, setFriendsRetry] = useState(0);
 	const [onlineFriends, setOnlineFriends] = useState<string[]>([]);
+	const { friend } = useParams();
+	const {
+		username,
+		checking,
+		authenticated,
+		unauthenticated,
+		retry: retrySession,
+		markUnauthenticated
+	} = useSessionCheck();
+	const {
+		friends,
+		loading: loadingFriends,
+		loaded: friendsLoaded,
+		loadError: friendsLoadError,
+		retry: retryFriends
+	} = useFriends({ authenticated, username, friend, onUnauthenticated: markUnauthenticated });
 	const [verifiedPeer, setVerifiedPeer] = useState<string | null>(null);
 	const [tofuError, setTofuError] = useState<string | null>(null);
 	const [ownFingerprint, setOwnFingerprint] = useState<string | null>(null);
@@ -54,7 +59,6 @@ function ChatPage() {
 	const [pinnedFingerprint, setPinnedFingerprint] = useState<string | null>(null);
 	const socketRef = useRef<WebSocket | null>(null);
 	const sharedKeyRef = useRef<CryptoKey | null>(null);
-	const { friend } = useParams();
 	const friendRef = useRef<string | undefined>(friend);
 
 	const applySharedKey = (key: CryptoKey | null) => {
@@ -107,74 +111,6 @@ function ChatPage() {
 	useEffect(() => {
 		friendRef.current = friend;
 	}, [friend]);
-	useEffect(() => {
-		const controller = new AbortController();
-		let cancelled = false;
-		let retryTimer: ReturnType<typeof setTimeout> | undefined;
-
-		const check = async (attempt = 0) => {
-			try {
-				const res = await fetch('/api/credential/me', { signal: controller.signal });
-				if (res.status === 401) {
-					if (cancelled) return;
-					setAuthenticated(false);
-					setUnauthenticated(true);
-					setUsername(null);
-					setChecking(false);
-					return;
-				}
-				if (!res.ok) throw new Error(`Session check failed with ${res.status}`);
-
-				const data = await res.json();
-
-				// A valid session can outlive local keys (e.g. after a storage upgrade),
-				// so make sure this account has a usable identity before chat mounts.
-				try {
-					const existing = await getIdentity(data.username);
-					if (!existing) {
-						const identity = await initializeIdentity(data.username);
-						try {
-							await publishPublicKey(data.username, identity);
-						} catch (error) {
-							console.error('key publish error:', error);
-						}
-					}
-				} catch (error) {
-					console.error('identity setup error:', error);
-				}
-
-				if (cancelled) return;
-				setUsername(data.username);
-				setAuthenticated(true);
-				setUnauthenticated(false);
-				setChecking(false);
-			} catch (error) {
-				if (cancelled || (error instanceof Error && error.name === 'AbortError')) return;
-				if (attempt < 2) {
-					retryTimer = setTimeout(
-						() => {
-							void check(attempt + 1);
-						},
-						1500 * (attempt + 1)
-					);
-					return;
-				}
-				console.error(error);
-				setAuthenticated(false);
-				setUnauthenticated(false);
-				setChecking(false);
-			}
-		};
-
-		void check();
-
-		return () => {
-			cancelled = true;
-			controller.abort();
-			if (retryTimer) clearTimeout(retryTimer);
-		};
-	}, [sessionRetry]);
-
 	useEffect(() => {
 		if (!authenticated || !username) return;
 
@@ -350,58 +286,6 @@ function ChatPage() {
 		};
 	}, [authenticated, username]);
 
-	useEffect(() => {
-		if (!authenticated) return;
-
-		const controller = new AbortController();
-		let cancelled = false;
-
-		const load = async () => {
-			setLoadingFriends(true);
-			try {
-				const res = await fetch('/api/friends/friends', { signal: controller.signal });
-				if (res.status === 401) {
-					if (cancelled) return;
-					setAuthenticated(false);
-					setUnauthenticated(true);
-					return;
-				}
-				if (!res.ok) throw new Error(`Friends load failed with ${res.status}`);
-
-				const { result } = await res.json();
-				if (cancelled) return;
-				setFriends(result);
-				setFriendsLoadError(false);
-				setFriendsLoaded(true);
-			} catch (error) {
-				if (cancelled || (error instanceof Error && error.name === 'AbortError')) return;
-				console.error(error);
-				setFriendsLoadError(true);
-			} finally {
-				if (!cancelled) setLoadingFriends(false);
-			}
-		};
-
-		void load();
-
-		return () => {
-			cancelled = true;
-			controller.abort();
-		};
-	}, [authenticated, friendsRetry]);
-
-	useEffect(() => {
-		if (!friendsLoaded || !friend || !username) return;
-		const stillFriend = friends.some(
-			(doc) => (doc.sender === username ? doc.recipient : doc.sender) === friend
-		);
-		if (stillFriend) return;
-
-		void deleteMessagesForPeer(username, friend).catch(() => {});
-		void deleteDerivedKey(username, friend).catch(() => {});
-		void deletePinnedPeerKey(username, friend).catch(() => {});
-	}, [friendsLoaded, friend, friends, username]);
-
 	const activateSecret = async (peer: string) => {
 		if (!username) return;
 		try {
@@ -508,13 +392,7 @@ function ChatPage() {
 				<div className="chat__content">
 					<p className="chat__note">
 						Could not reach the server.{' '}
-						<button
-							className="chat__verify-button"
-							onClick={() => {
-								setChecking(true);
-								setSessionRetry((value) => value + 1);
-							}}
-						>
+						<button className="chat__verify-button" onClick={retrySession}>
 							Retry
 						</button>
 					</p>
@@ -564,7 +442,7 @@ function ChatPage() {
 						items={startItems}
 						loading={loadingFriends}
 						error={friendsLoadError}
-						onRetry={() => setFriendsRetry((value) => value + 1)}
+						onRetry={retryFriends}
 					/>
 				)}
 			</div>
