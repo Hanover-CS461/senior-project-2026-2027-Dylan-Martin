@@ -1,9 +1,5 @@
 // written by myself for now styling and prettifying will be agent more than likely
-import { Link, Navigate, useParams } from 'react-router';
-import club from '../assets/club.png';
-import diamond from '../assets/diamond.png';
-import heart from '../assets/heart.png';
-import spade from '../assets/spade.png';
+import { Navigate, useParams } from 'react-router';
 import '../styles/auth.css';
 import '../styles/chat.css';
 import { useEffect, useRef, useState } from 'react';
@@ -26,7 +22,9 @@ import {
 	trustPeerIdentity,
 	verifyPeerIdentity
 } from '../../../src/crypto/cryptoKeys.js';
-import { formatMessageTime } from '../lib/chatTime';
+import { ChatHeader } from '../components/chat/ChatHeader';
+import { ChatStart } from '../components/chat/ChatStart';
+import { ChatThread } from '../components/chat/ChatThread';
 import { readHistory, storeIncomingMessage, storeOutgoingMessage } from '../lib/messages';
 import type { ChatMessage, FriendDoc, KeyChangeError } from '../lib/chatTypes';
 
@@ -525,8 +523,11 @@ function ChatPage() {
 		);
 	}
 
+	if (!username) return <p>Checking session…</p>;
+
 	const otherName = (doc: FriendDoc) => (doc.sender === username ? doc.recipient : doc.sender);
 	const sortedFriends = [...friends].sort((a, b) => otherName(a).localeCompare(otherName(b)));
+	const startItems = sortedFriends.map((doc) => ({ id: doc._id, name: otherName(doc) }));
 
 	if (friendsLoaded && friend && !sortedFriends.some((doc) => otherName(doc) === friend)) {
 		return <Navigate to="/chat" replace />;
@@ -534,179 +535,37 @@ function ChatPage() {
 
 	return (
 		<main className="chat">
-			<header className="chat__top">
-				<div className="chat__top-group">
-					{friend && (
-						<Link to="/chat" className="chat__top-button">
-							Back to Chats
-						</Link>
-					)}
-					<Link to="/friendsList" className="chat__top-button">
-						Friends List
-					</Link>
-				</div>
-				<Link to="/account" className="chat__top-button">
-					Account
-				</Link>
-			</header>
+			<ChatHeader hasFriend={Boolean(friend)} />
 			<div className="chat__content">
 				{friend ? (
-					<div className="chat__thread">
-						<div className="chat__thread-head">
-							<h2 className="chat__thread-name">{friend}</h2>
-							<p className="chat__presence">
-								{onlineFriends.includes(friend) ? 'online' : 'offline'}
-							</p>
-						</div>
-						{tofuError ? (
-							keyChanged ? (
-								<div className="chat__notice">
-									<p>{tofuError}</p>
-									<p>Previously trusted: {pinnedFingerprint ?? 'unknown'}</p>
-									<p>New fingerprint: {peerFingerprint ?? 'unknown'}</p>
-									<p>Compare these out-of-band before trusting the new key.</p>
-									<button
-										className="chat__verify-button"
-										onClick={trustNewPeerKey}
-									>
-										Trust new fingerprint
-									</button>
-									{secretError && <p className="chat__error">{secretError}</p>}
-								</div>
-							) : (
-								<p className="chat__error">{tofuError}</p>
-							)
-						) : verifiedPeer !== friend ? (
-							<p className="chat__notice">Verifying peer key…</p>
-						) : (
-							<>
-								<details className="chat__verify">
-									<summary>Verify fingerprints</summary>
-									<p>You: {ownFingerprint ?? 'not available on this device'}</p>
-									<p>
-										{friend}: {peerFingerprint ?? 'unknown'}
-									</p>
-									<p>
-										Compare these out-of-band (in person or another channel)
-										before trusting this key.
-									</p>
-								</details>
-								{!fingerprintConfirmed ? (
-									<div className="chat__notice">
-										<button
-											className="chat__verify-button"
-											onClick={confirmFingerprint}
-										>
-											Correct fingerprint
-										</button>
-									</div>
-								) : !sharedKey ? (
-									<div className="chat__notice">
-										<p>Preparing secure chat…</p>
-										{secretError && (
-											<p className="chat__error">{secretError}</p>
-										)}
-									</div>
-								) : (
-									<>
-										<div className="chat__messages">
-											{messages.map((m) => {
-												if (m.from === 'system') {
-													return (
-														<div key={m.id} className="chat__system">
-															{m.text}
-														</div>
-													);
-												}
-
-												const outgoing = m.from === username;
-												const status = statuses[m.messageId];
-												return (
-													<div
-														key={m.id}
-														className={`chat__message ${outgoing ? 'chat__message--me' : 'chat__message--them'}`}
-													>
-														<div
-															className={`bubble ${outgoing ? 'bubble--me' : 'bubble--them'}`}
-														>
-															<p>{m.text}</p>
-															<span className="bubble__time">
-																{formatMessageTime(m.timestamp)}
-															</span>
-														</div>
-														{outgoing && (
-															<span className="chat__message-status">
-																{status === 'viewed'
-																	? 'Viewed'
-																	: status === 'delivered'
-																		? 'Delivered'
-																		: ''}
-															</span>
-														)}
-													</div>
-												);
-											})}
-										</div>
-										<div className="chat__composer">
-											<input
-												type="text"
-												value={draft}
-												maxLength={2000}
-												placeholder={`Message ${friend}`}
-												onChange={(e) => setDraft(e.target.value)}
-											/>
-											<button onClick={sendMessage}>Send</button>
-										</div>
-										{secretError && (
-											<p className="chat__error">{secretError}</p>
-										)}
-									</>
-								)}
-							</>
-						)}
-					</div>
+					<ChatThread
+						friend={friend}
+						online={onlineFriends.includes(friend)}
+						username={username}
+						messages={messages}
+						statuses={statuses}
+						draft={draft}
+						onDraftChange={setDraft}
+						onSend={sendMessage}
+						tofuError={tofuError}
+						keyChanged={keyChanged}
+						pinnedFingerprint={pinnedFingerprint}
+						peerFingerprint={peerFingerprint}
+						ownFingerprint={ownFingerprint}
+						secretError={secretError}
+						verified={verifiedPeer === friend}
+						fingerprintConfirmed={fingerprintConfirmed}
+						sharedKeyReady={Boolean(sharedKey)}
+						onTrustNewPeerKey={trustNewPeerKey}
+						onConfirmFingerprint={confirmFingerprint}
+					/>
 				) : (
-					<nav className="chat__start" aria-label="Friends">
-						{loadingFriends ? (
-							<p className="chat__note">Loading…</p>
-						) : friendsLoadError ? (
-							<p className="chat__note">
-								Could not load chats.{' '}
-								<button
-									className="chat__verify-button"
-									onClick={() => setFriendsRetry((value) => value + 1)}
-								>
-									Retry
-								</button>
-							</p>
-						) : sortedFriends.length === 0 ? (
-							<p className="chat__note">No friends yet</p>
-						) : (
-							sortedFriends.map((doc, index) => {
-								const other = otherName(doc);
-								const red = index % 2 === 0;
-								return (
-									<Link
-										key={doc._id}
-										to={`/chat/${encodeURIComponent(other)}`}
-										className={`account__button account__button--${red ? 'red' : 'black'}`}
-									>
-										<img
-											className="account__suit"
-											src={red ? club : heart}
-											alt=""
-										/>
-										<span>{other}</span>
-										<img
-											className="account__suit"
-											src={red ? spade : diamond}
-											alt=""
-										/>
-									</Link>
-								);
-							})
-						)}
-					</nav>
+					<ChatStart
+						items={startItems}
+						loading={loadingFriends}
+						error={friendsLoadError}
+						onRetry={() => setFriendsRetry((value) => value + 1)}
+					/>
 				)}
 			</div>
 		</main>
