@@ -15,21 +15,28 @@ function ProfilePage() {
     const [keyStatus, setKeyStatus] = useState<string | null>(null)
     const [keyError, setKeyError] = useState<string | null>(null)
     const [rotating, setRotating] = useState(false)
+    const [loadError, setLoadError] = useState(false)
 
     useEffect(() => {
-        fetch('/api/credential/me')
+        const controller = new AbortController()
+        fetch('/api/credential/me', { signal: controller.signal })
             .then(res => {
-                if (!res.ok) {
+                if (res.status === 401) {
                     navigate('/login')
                     return null
                 }
+                if (!res.ok) throw new Error(`Session check failed with ${res.status}`)
                 return res.json()
             })
             .then(data => {
                 if (data) setUsername(data.username)
             })
-            .catch(() => navigate('/login'))
-    }, [])
+            .catch(error => {
+                if (error instanceof Error && error.name === 'AbortError') return
+                setLoadError(true)
+            })
+        return () => controller.abort()
+    }, [navigate])
 
     const logout = async () => {
         const res = await fetch('/api/credential/logout', {
@@ -105,6 +112,9 @@ function ProfilePage() {
             <div className="account__card">
                 <img className="account__logo" src={logo} alt="FRUM" />
                 <h1 className="account__title">Account: {username}</h1>
+                {loadError && (
+                    <p className="account__error">Could not reach the server. Reload the page to try again.</p>
+                )}
                 {keyError && (
                     <p className="account__error">{keyError}</p>
                 )}

@@ -20,7 +20,9 @@ function derivedKeyId(owner, peer) {
 	return `derived:${owner}:${peer}`;
 }
 
-export function openKeyDatabase() {
+let dbPromise = null;
+
+function openDatabase() {
 	return new Promise((resolve, reject) => {
 		const request = indexedDB.open(DB_NAME, DB_VERSION);
 
@@ -47,9 +49,32 @@ export function openKeyDatabase() {
 			}
 		};
 
+		request.onblocked = () => {
+			console.warn('IndexedDB open is blocked by another connection');
+		};
 		request.onerror = () => reject(request.error);
-		request.onsuccess = () => resolve(request.result);
+		request.onsuccess = () => {
+			const db = request.result;
+			db.onversionchange = () => {
+				db.close();
+				dbPromise = null;
+			};
+			db.onclose = () => {
+				dbPromise = null;
+			};
+			resolve(db);
+		};
 	});
+}
+
+export function openKeyDatabase() {
+	if (!dbPromise) {
+		dbPromise = openDatabase().catch((error) => {
+			dbPromise = null;
+			throw error;
+		});
+	}
+	return dbPromise;
 }
 
 function requestAsPromise(request) {
@@ -237,6 +262,22 @@ export function storeIdentity(owner, publicKey, fingerprint) {
 
 export function getIdentity(owner) {
 	return getItem('keys', identityId(owner));
+}
+
+export async function storeIdentityBundle(owner, privateKey, publicKey, fingerprint) {
+	const db = await openKeyDatabase();
+
+	return new Promise((resolve, reject) => {
+		const transaction = db.transaction('keys', 'readwrite');
+		const store = transaction.objectStore('keys');
+
+		store.put(privateKey, privateKeyId(owner));
+		store.put({ publicKey, fingerprint }, identityId(owner));
+
+		transaction.oncomplete = () => resolve();
+		transaction.onerror = () => reject(transaction.error);
+		transaction.onabort = () => reject(transaction.error);
+	});
 }
 
 export function storePinnedPeerKey(owner, peer, publicKey, fingerprint) {

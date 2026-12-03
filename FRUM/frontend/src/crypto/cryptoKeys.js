@@ -1,8 +1,7 @@
 // co written agent and myself
 import {
-	storePrivateKey,
+	storeIdentityBundle,
 	getPrivateKey,
-	storeIdentity,
 	getIdentity,
 	getPinnedPeerKey,
 	storePinnedPeerKey,
@@ -42,8 +41,9 @@ export async function fingerprintPublicKey(publicKey) {
 	return formatFingerprint(digest);
 }
 
-// idea and structure came from opencode agent
-export async function initializeIdentity(owner) {
+const identityInFlight = new Map();
+
+async function initializeIdentityUnlocked(owner) {
 	const [existingPrivateKey, existingIdentity] = await Promise.all([
 		getPrivateKey(owner),
 		getIdentity(owner)
@@ -57,10 +57,27 @@ export async function initializeIdentity(owner) {
 	const publicKey = await exportPublicKey(keyPair.publicKey);
 	const fingerprint = await fingerprintPublicKey(keyPair.publicKey);
 
-	await storePrivateKey(owner, keyPair.privateKey);
-	await storeIdentity(owner, publicKey, fingerprint);
+	await storeIdentityBundle(owner, keyPair.privateKey, publicKey, fingerprint);
 
 	return { publicKey, fingerprint };
+}
+
+// idea and structure came from opencode agent
+export function initializeIdentity(owner) {
+	const inFlight = identityInFlight.get(owner);
+	if (inFlight) return inFlight;
+
+	const task = (async () => {
+		const locks = globalThis.navigator?.locks;
+		if (locks?.request) {
+			return locks.request(`frum-identity:${owner}`, () => initializeIdentityUnlocked(owner));
+		}
+		return initializeIdentityUnlocked(owner);
+	})();
+
+	identityInFlight.set(owner, task);
+	task.finally(() => identityInFlight.delete(owner)).catch(() => {});
+	return task;
 }
 
 export async function rotateIdentity(username) {
@@ -73,8 +90,7 @@ export async function rotateIdentity(username) {
 
 	await publishPublicKey(username, { publicKey, fingerprint });
 
-	await storePrivateKey(username, keyPair.privateKey);
-	await storeIdentity(username, publicKey, fingerprint);
+	await storeIdentityBundle(username, keyPair.privateKey, publicKey, fingerprint);
 	await clearDerivedKeys(username);
 	const deletedMessages = await clearMessageHistory(username);
 

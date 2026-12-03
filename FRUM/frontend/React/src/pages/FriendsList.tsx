@@ -25,6 +25,7 @@ function FriendsPage() {
     const [loadingPending, setLoadingPending] = useState(false)
     const [loadingFriends, setLoadingFriends] = useState(false)
     const [onlineFriends, setOnlineFriends] = useState<string[]>([])
+    const [loadError, setLoadError] = useState(false)
 
     function goToChat() {
         navigate("/chat")
@@ -117,18 +118,26 @@ function FriendsPage() {
     }
 
     useEffect(() => {
+        const controller = new AbortController()
         const load = async () => {
-            const res = await fetch('/api/credential/me')
-            if (!res.ok) {
-                navigate("/login")
-                return
+            try {
+                const res = await fetch('/api/credential/me', { signal: controller.signal })
+                if (res.status === 401) {
+                    navigate("/login")
+                    return
+                }
+                if (!res.ok) throw new Error(`Session check failed with ${res.status}`)
+                const data = await res.json()
+                setUsername(data.username)
+                await loadPending()
+                await loadFriends(data.username)
+            } catch (error) {
+                if (error instanceof Error && error.name === 'AbortError') return
+                setLoadError(true)
             }
-            const data = await res.json()
-            setUsername(data.username)
-            await loadPending()
-            await loadFriends(data.username)
         }
         load()
+        return () => controller.abort()
     }, [])
 
     useEffect(() => {
@@ -234,6 +243,9 @@ function FriendsPage() {
     return (
         <main className="friends">
             <header className="friends__title">Friends List</header>
+            {loadError && (
+                <p>Could not reach the server. Reload the page to try again.</p>
+            )}
             <nav className="friends__nav">
                 <button className="friends__nav-button" onClick={ goToChat }>Start Chatting</button>
                 <button className={`friends__nav-button${activePanel === 'search' ? ' is-active' : ''}`} onClick={() => togglePanel('search')}>Find Friends</button>

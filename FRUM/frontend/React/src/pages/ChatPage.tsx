@@ -70,12 +70,15 @@ function ChatPage() {
 	const [checking, setChecking] = useState(true)
 	const [authenticated, setAuthenticated] = useState(false)
 	const [unauthenticated, setUnauthenticated] = useState(false)
+	const [sessionRetry, setSessionRetry] = useState(0)
 	const [messages, setMessages] = useState<ChatMessage[]>([])
 	const [statuses, setStatuses] = useState<Record<string, 'delivered' | 'viewed'>>({})
 	const [draft, setDraft] = useState('')
 	const [friends, setFriends] = useState<FriendDoc[]>([])
 	const [loadingFriends, setLoadingFriends] = useState(false)
 	const [friendsLoaded, setFriendsLoaded] = useState(false)
+	const [friendsLoadError, setFriendsLoadError] = useState(false)
+	const [friendsRetry, setFriendsRetry] = useState(0)
 	const [onlineFriends, setOnlineFriends] = useState<string[]>([])
 	const [verifiedPeer, setVerifiedPeer] = useState<string | null>(null)
 	const [tofuError, setTofuError] = useState<string | null>(null)
@@ -109,7 +112,6 @@ function ChatPage() {
 
 			const peer = friendRef.current
 			if (peer && username) {
-				void deleteMessagesForPeer(username, peer).catch(() => {})
 				void deleteDerivedKey(username, peer).catch(() => {})
 			}
 			return
@@ -167,44 +169,67 @@ function ChatPage() {
 		friendRef.current = friend
 	}, [friend])
 	useEffect(() => {
-		fetch('/api/credential/me')
-		.then(res => {
-			if (!res.ok) {
-				throw new Error('Not Authenticated');
-			}
-			return res.json()
-		})
-		.then(async data => {
-			// A valid session can outlive local keys (e.g. after a storage upgrade),
-			// so make sure this account has a usable identity before chat mounts.
-			try {
-				const existing = await getIdentity(data.username)
-				if (!existing) {
-					const identity = await initializeIdentity(data.username)
-					try {
-						await publishPublicKey(data.username, identity)
-					} catch (error) {
-						console.error('key publish error:', error)
-					}
-				}
-			} catch (error) {
-				console.error('identity setup error:', error)
-			}
+		const controller = new AbortController()
+		let cancelled = false
+		let retryTimer: ReturnType<typeof setTimeout> | undefined
 
-			setUsername(data.username);
-			setAuthenticated(true);
-			setUnauthenticated(false);
-		})
-		.catch(err => {
-			console.error(err);
-			setAuthenticated(false);
-			setUnauthenticated(true);
-			setUsername(null);
-		})
-		.finally(()=> {
-			setChecking(false);
-		});
-	}, []);
+		const check = async (attempt = 0) => {
+			try {
+				const res = await fetch('/api/credential/me', { signal: controller.signal })
+				if (res.status === 401) {
+					if (cancelled) return
+					setAuthenticated(false)
+					setUnauthenticated(true)
+					setUsername(null)
+					setChecking(false)
+					return
+				}
+				if (!res.ok) throw new Error(`Session check failed with ${res.status}`)
+
+				const data = await res.json()
+
+				// A valid session can outlive local keys (e.g. after a storage upgrade),
+				// so make sure this account has a usable identity before chat mounts.
+				try {
+					const existing = await getIdentity(data.username)
+					if (!existing) {
+						const identity = await initializeIdentity(data.username)
+						try {
+							await publishPublicKey(data.username, identity)
+						} catch (error) {
+							console.error('key publish error:', error)
+						}
+					}
+				} catch (error) {
+					console.error('identity setup error:', error)
+				}
+
+				if (cancelled) return
+				setUsername(data.username)
+				setAuthenticated(true)
+				setUnauthenticated(false)
+				setChecking(false)
+			} catch (error) {
+				if (cancelled || (error instanceof Error && error.name === 'AbortError')) return
+				if (attempt < 2) {
+					retryTimer = setTimeout(() => { void check(attempt + 1) }, 1500 * (attempt + 1))
+					return
+				}
+				console.error(error)
+				setAuthenticated(false)
+				setUnauthenticated(false)
+				setChecking(false)
+			}
+		}
+
+		void check()
+
+		return () => {
+			cancelled = true
+			controller.abort()
+			if (retryTimer) clearTimeout(retryTimer)
+		}
+	}, [sessionRetry])
 
 	useEffect(() => {
 		if (!authenticated || !username) return
@@ -367,20 +392,42 @@ function ChatPage() {
 	useEffect(() => {
 		if (!authenticated) return
 
+		const controller = new AbortController()
+		let cancelled = false
+
 		const load = async () => {
 			setLoadingFriends(true)
 			try {
-				const res = await fetch('/api/friends/friends')
-				if (!res.ok) return
+				const res = await fetch('/api/friends/friends', { signal: controller.signal })
+				if (res.status === 401) {
+					if (cancelled) return
+					setAuthenticated(false)
+					setUnauthenticated(true)
+					return
+				}
+				if (!res.ok) throw new Error(`Friends load failed with ${res.status}`)
+
 				const { result } = await res.json()
+				if (cancelled) return
 				setFriends(result)
-			} finally {
-				setLoadingFriends(false)
+				setFriendsLoadError(false)
 				setFriendsLoaded(true)
+			} catch (error) {
+				if (cancelled || (error instanceof Error && error.name === 'AbortError')) return
+				console.error(error)
+				setFriendsLoadError(true)
+			} finally {
+				if (!cancelled) setLoadingFriends(false)
 			}
 		}
-		load()
-	}, [authenticated])
+
+		void load()
+
+		return () => {
+			cancelled = true
+			controller.abort()
+		}
+	}, [authenticated, friendsRetry])
 
 	useEffect(() => {
 		if (!friendsLoaded || !friend || !username) return
@@ -481,7 +528,27 @@ function ChatPage() {
 	}
 
 	if (checking) return <p>Checking session…</p>
-	if (unauthenticated || !authenticated) return <Navigate to="/login" replace />
+	if (unauthenticated) return <Navigate to="/login" replace />
+	if (!authenticated) {
+		return (
+			<main className="chat">
+				<div className="chat__content">
+					<p className="chat__note">
+						Could not reach the server.{' '}
+						<button
+							className="chat__verify-button"
+							onClick={() => {
+								setChecking(true)
+								setSessionRetry(value => value + 1)
+							}}
+						>
+							Retry
+						</button>
+					</p>
+				</div>
+			</main>
+		)
+	}
 
 	const otherName = (doc: FriendDoc) => (doc.sender === username ? doc.recipient : doc.sender)
 	const sortedFriends = [...friends].sort((a, b) => otherName(a).localeCompare(otherName(b)))
@@ -583,6 +650,16 @@ function ChatPage() {
 					<nav className="chat__start" aria-label="Friends">
 						{loadingFriends ? (
 							<p className="chat__note">Loading…</p>
+						) : friendsLoadError ? (
+							<p className="chat__note">
+								Could not load chats.{' '}
+								<button
+									className="chat__verify-button"
+									onClick={() => setFriendsRetry(value => value + 1)}
+								>
+									Retry
+								</button>
+							</p>
 						) : sortedFriends.length === 0 ? (
 							<p className="chat__note">No friends yet</p>
 						) : (
